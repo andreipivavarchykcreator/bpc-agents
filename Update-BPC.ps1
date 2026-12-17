@@ -1,4 +1,5 @@
-﻿$ErrorActionPreference = 'Stop'
+﻿param([ValidatePattern('^[0-9a-f]{40}$')][string] $ExpectedRevision)
+$ErrorActionPreference = 'Stop'
 $agentsRoot = $PSScriptRoot
 . (Join-Path $agentsRoot 'scripts/Common.ps1')
 function Invoke-TeamGit {
@@ -16,6 +17,7 @@ try {
     if (Invoke-TeamGit status --porcelain) { throw 'Local changes in the app checkout. Save them before updating.' }
     Invoke-TeamGit fetch --no-tags origin refs/heads/main
     $target = Invoke-TeamGit rev-parse --verify FETCH_HEAD
+    if ($ExpectedRevision -and $target -ne $ExpectedRevision) { throw 'The offered release changed. Check for updates again.' }
     Invoke-TeamGit merge-base --is-ancestor HEAD $target
     Invoke-TeamGit merge --ff-only --no-overwrite-ignore $target
 } finally {

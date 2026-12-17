@@ -1,3 +1,4 @@
+import { registerUpdate } from './update.js'
 import { randomUUID } from 'node:crypto'
 
 export const name = 'agents3-lifecycle'
@@ -20,6 +21,8 @@ function registerLifecycle(ctx) {
         bootId,
         startedAt,
         restartPending,
+        revision: process.env.BPC_REVISION || null,
+        updateResult: process.env.BPC_UPDATE_RESULT || null,
       }, { headers: noStore })
     },
   }))
@@ -63,6 +66,8 @@ function registerShutdown(ctx) {
         return Response.json({ error: 'Этот экземпляр не поддерживает штатное завершение.' },
           { status: 503, headers: noStore })
       }
+      if (restartPending) return new Response(null, { status: 409, headers: noStore })
+      restartPending = true
       if (timer === null) timer = setTimeout(() => exit(0), 1000)
       return new Response(null, { status: 204, headers: noStore })
     },
@@ -72,4 +77,9 @@ function registerShutdown(ctx) {
 export function apply(ctx) {
   registerLifecycle(ctx)
   registerShutdown(ctx)
+  registerUpdate(ctx, () => restartPending, () => {
+    restartPending = true
+    const exit = ctx.get('appExit')
+    setTimeout(() => exit(76), 1000)
+  })
 }

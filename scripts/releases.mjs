@@ -52,7 +52,7 @@ function describe(id) {
       throw new Error('Incorrect plugin link: ' + name)
   }
   const workspaces = join(root, 'workspace')
-  return { unified: meta.unified === true, id, dir, cli, home, deployment, legacy, broker, workspaces, version: meta.version, owner: meta.cli }
+  return { unified: meta.unified === true, id, dir, cli, home, deployment, legacy, broker, workspaces, version: meta.version, owner: meta.cli, revision: meta.revision }
 }
 
 function dsh(info, args, home = info.home, extraEnv = {}) {
@@ -193,7 +193,9 @@ async function setup(requested) {
   if (!source.includes(placeholder)) throw new Error('Missing plugin catalog metadata slot')
   writeFileSync(catalog, source.replace(placeholder, () => JSON.stringify(metadata)))
   linkBundles(dir, home, cli, packages(dir))
-  save(join(dir, 'release.json'), { version, cli: owner, unified: true })
+  const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8', windowsHide: true }).trim()
+  const revision = existsSync(join(root, '.git')) && !git('status', '--porcelain') ? git('rev-parse', 'HEAD') : null
+  save(join(dir, 'release.json'), { version, cli: owner, unified: true, revision })
   await check(describe(id))
   const project = syncTeam(join(root, 'workspace'), current && join(current.dir, 'team'), join(dir, 'team'), () => activate(id, current?.id))
   console.log('BPC workspace: ' + project)

@@ -323,7 +323,8 @@ window.__ModuleLoader__.load({
       [data-agents3-nav="main"] {
         position: absolute;
         inset: 0 0 auto;
-        padding-inline-end: calc(clamp(8px, 2vw, 24px) + 36px);
+        inset-inline-end: calc(clamp(8px, 2vw, 24px) + var(--bpc-actions-width, 194px));
+        padding-inline-end: 8px;
       }
 
       body:has([data-agents3-nav="settings"]) [data-agents3-nav="main"] { visibility: hidden; }

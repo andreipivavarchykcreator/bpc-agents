@@ -1,12 +1,4 @@
-// Global lifecycle controls: one pair of buttons in the application shell -
-// the top bar of every page and the settings header - so "выключить" and
-// "перезапустить" are always in the same place.
-//
-// Shutdown calls the extension endpoint that schedules the stock graceful exit.
-// Restart posts to the extension endpoint, which starts a detached waiter and
-// then exits gracefully; the waiter runs Start-Agents.ps1 only after this
-// process is gone. The page itself keeps running and reconnects to the new
-// process on the same port; a new boot id proves the server really restarted.
+// The launcher handles restart and update only after the web host exits.
 window.__ModuleLoader__.load({
   id: 'agents3-shutdown-ui',
   factory: require => {
@@ -28,6 +20,7 @@ window.__ModuleLoader__.load({
 .agents3-lifecycle-settings {
   margin-inline-end: 6px;
 }
+body:has([data-agents3-nav="settings"]) .agents3-lifecycle-main { visibility: hidden; }
 .agents3-lifecycle-button {
   display: inline-flex;
   align-items: center;
@@ -60,6 +53,25 @@ window.__ModuleLoader__.load({
 .agents3-lifecycle-button:disabled {
   opacity: 0.5;
   cursor: default;
+}
+.agents3-lifecycle-button.agents3-lifecycle-update {
+  width: auto;
+  padding: 0 9px;
+  gap: 6px;
+  color: var(--dsw-alias-label-primary);
+  border-color: var(--dsw-alias-border-l2);
+  background: var(--dsw-specific-sidebar-fill);
+  white-space: nowrap;
+  font: 600 12px/1 system-ui, sans-serif;
+}
+.agents3-lifecycle-button.agents3-lifecycle-update:hover {
+  color: var(--dsw-alias-link);
+  border-color: currentColor;
+}
+@media (max-width: 720px) {
+  body { --bpc-actions-width: 96px; }
+  .agents3-lifecycle-button.agents3-lifecycle-update { width: 28px; padding: 0; }
+  .agents3-lifecycle-update span { display: none; }
 }
 .agents3-lifecycle-icon {
   position: relative;
@@ -154,10 +166,54 @@ window.__ModuleLoader__.load({
       useEffect(() => {
         let alive = true
         void api('lifecycle').then(result => {
-          if (alive && result?.bootId) store.update({ bootId: result.bootId })
+          if (alive && result?.bootId) store.update({ bootId: result.bootId, revision: result.revision })
         }, () => {})
         return () => { alive = false }
       }, [store])
+
+      const update = async () => {
+        if (busy) return
+        const post = data => api('update', {
+          method: 'POST', headers: { 'Content-Type': 'application/json', 'X-BPC-Update': '1' },
+          body: JSON.stringify(data), signal: AbortSignal.timeout(60000),
+        })
+        store.update({ phase: 'checking', message: '' })
+        try {
+          const current = await api('lifecycle')
+          const offer = await post({ action: 'check' })
+          const version = offer.target.slice(0, 7)
+          if (!offer.available) {
+            window.alert('Уже установлена актуальная версия BPC (' + version + ').')
+            store.update({ phase: 'idle' })
+            return
+          }
+          if (!window.confirm('Обновить BPC до версии ' + version + '?\n\nОбновятся приложение, пресет, плагины и правила. Сервер перезапустится. Сохраните работу, завершите активные задачи и закройте отдельный помощник ключей.')) {
+            store.update({ phase: 'idle' })
+            return
+          }
+          store.update({ phase: 'updating' })
+          const accepted = await post({ action: 'install', target: offer.target })
+          if (!accepted?.accepted) throw new Error('Сервер не подтвердил установку.')
+          const deadline = Date.now() + 600000
+          while (Date.now() < deadline) {
+            await delay(1500)
+            let next
+            try { next = await api('lifecycle', { signal: AbortSignal.timeout(4000) }) }
+            catch { continue }
+            if (!next?.bootId || next.bootId === current.bootId) continue
+            if (next.updateResult !== 'installed' || next.revision !== offer.target) {
+              throw new Error('Сервер снова работает, но новая версия не подтверждена. Проверьте сообщения в окне BPC.cmd.')
+            }
+            store.update({ phase: 'updated', message: 'Установлена версия ' + version + '. Перезагружаем интерфейс.' })
+            setTimeout(() => window.location.reload(), 1600)
+            return
+          }
+          throw new Error('Сервер ещё не ответил. Проверьте окно BPC.cmd перед повторной попыткой.')
+        } catch (error) {
+          store.update({ phase: 'idle' })
+          window.alert('Обновление BPC. ' + error.message)
+        }
+      }
 
       const shutdown = async () => {
         if (busy) return
@@ -231,6 +287,15 @@ window.__ModuleLoader__.load({
         'aria-label': 'Управление приложением',
       },
       h('button', {
+        type: 'button', className: 'agents3-lifecycle-button agents3-lifecycle-update',
+        title: 'Обновить BPC из GitHub' + (state.revision ? ' · ' + state.revision.slice(0, 7) : ''),
+        'aria-label': 'Обновить BPC', disabled: busy, onClick: () => void update(),
+      }, h('svg', {
+        width: 14, height: 14, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor',
+        strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true,
+      }, h('path', { d: 'M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5' })),
+      h('span', null, state.phase === 'checking' ? 'Проверяем…' : 'Обновить BPC')),
+      h('button', {
         type: 'button',
         className: 'agents3-lifecycle-button agents3-lifecycle-restart',
         title: 'Перезапустить Agents 3.0',
@@ -264,6 +329,14 @@ window.__ModuleLoader__.load({
 
     function LifecycleOverlay({ store }) {
       const state = useSyncExternalStore(store.subscribe, store.getSnapshot)
+      if (state.phase === 'checking') return null
+      if (state.phase === 'updating' || state.phase === 'updated') {
+        return h('div', { className: 'agents3-lifecycle-overlay agents3-lifecycle-progress', role: 'status' },
+          h('span', { className: 'agents3-lifecycle-dot', 'aria-hidden': true }),
+          h('strong', null, state.phase === 'updated' ? 'BPC обновлён' : 'Обновляем BPC'),
+          h('div', null, state.message || 'Загружаем изменения, проверяем сборку и перезапускаем сервер.'),
+          h('small', null, 'Оставьте вкладку и окно BPC.cmd открытыми.'))
+      }
       if (state.phase === 'idle' || state.phase === 'restarted') {
         if (state.phase !== 'restarted') return null
       }

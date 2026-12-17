@@ -54,12 +54,17 @@ try {
     }
 
     $restartExitCode = 75
+    $updateExitCode = 76
+    $env:BPC_INSTALL_ROOT = $agentsRoot
+    $env:BPC_UPDATE_RESULT = $null
     do {
+        $env:BPC_REVISION = $release.revision
+        $env:BPC_UPDATE_TICKET = Join-Path $agentsRoot ('.runtime\update-' + [guid]::NewGuid().ToString('N'))
         $launch = @('--profile', 'web', '--patch', $agentsDeployment, '--host', '127.0.0.1', '--port', "$Port")
         if ($NoOpen) { $launch += '--no-open' }
         & $node $agentsCli @launch
         $code = $LASTEXITCODE
-        if ($code -eq $restartExitCode) {
+        if ($code -in @($restartExitCode, $updateExitCode)) {
             $deadline = [DateTime]::UtcNow.AddSeconds(15)
             while ([DateTime]::UtcNow -lt $deadline -and (Get-AgentsPortOwner $Port)) {
                 Start-Sleep -Milliseconds 250
@@ -68,11 +73,45 @@ try {
                 throw "Порт $Port не освободился после перезапуска."
             }
         }
-    } while ($code -eq $restartExitCode)
+        $env:BPC_UPDATE_RESULT = $null
+        if ($code -eq $updateExitCode) {
+            # Only the launcher may update. The server and its helpers have exited.
+            $lock.Dispose()
+            $env:DSH_HOME = $oldHome
+            $env:AGENTS3_WORKSPACES = $oldWorkspace
+            $env:PATH = $oldPath
+            $env:BPC_UPDATE_RESULT = 'failed'
+            try {
+                $target = [IO.File]::ReadAllText($env:BPC_UPDATE_TICKET)
+                if ($target -cnotmatch '^[a-f0-9]{40}$') { throw 'Invalid update request' }
+                Remove-Item -LiteralPath $env:BPC_UPDATE_TICKET
+                $env:BPC_UPDATE_TICKET = $null
+                & "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File (Join-Path $agentsRoot 'Update-BPC.ps1') -ExpectedRevision $target
+                if ($LASTEXITCODE -ne 0) { throw 'BPC update stopped. Keeping the last verified release.' }
+                $env:BPC_UPDATE_RESULT = 'installed'
+            } catch {
+                Write-Warning $_.Exception.Message
+            }
+            . (Join-Path $agentsRoot 'scripts/Common.ps1')
+            $lock = Open-AgentsRuntimeLock
+            $node = Get-AgentsNode
+            $release = Get-AgentsRelease
+            $agentsCli = $release.cli
+            $agentsDeployment = $release.deployment
+            $env:DSH_HOME = $release.home
+            $env:AGENTS3_WORKSPACES = $release.workspaces
+            $env:PATH = (Split-Path $node) + ";" + (Join-Path $agentsRoot ".runtime/tools/pnpm-10.32.1") + ";" + $oldPath
+            $NoOpen = $true
+        }
+    } while ($code -in @($restartExitCode, $updateExitCode))
     if ($code -ne 0) {
         throw "DeepSeek Harness завершился с кодом $code."
     }
 } finally {
+    $env:BPC_INSTALL_ROOT = $null
+    $env:BPC_UPDATE_TICKET = $null
+    $env:BPC_REVISION = $null
+    $env:BPC_UPDATE_RESULT = $null
     $env:PATH = $oldPath
     $env:DSH_HOME = $oldHome
     $env:AGENTS3_WORKSPACES = $oldWorkspace
