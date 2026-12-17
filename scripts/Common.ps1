@@ -5,6 +5,13 @@
 }
 
 
+function Enable-BpcGit {
+    $portable = Join-Path $agentsRoot '.runtime/tools/mingit-2.56.1.2/cmd'
+    if (Test-Path -LiteralPath (Join-Path $portable 'git.exe') -PathType Leaf) {
+        $env:PATH = "$portable;" + $env:PATH
+    }
+}
+
 function Open-AgentsRuntimeLock([switch] $Exclusive) {
     $dir = Join-Path $agentsRoot '.runtime'
     New-Item -ItemType Directory -Path $dir -Force | Out-Null

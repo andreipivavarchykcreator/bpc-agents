@@ -9,10 +9,13 @@ $lock = Open-AgentsRuntimeLock -Exclusive
 $oldPath = $env:PATH
 $oldNpm = $env:AGENTS3_NPM_CLI
 try {
+    if (!(Initialize-BpcSite)) { exit 2 }
     Install-BpcTools
     $node = Get-AgentsNode
-    Push-Location -LiteralPath $agentsRoot
-    try { Initialize-BpcSite } finally { Pop-Location }
+    if (!(Test-Path -LiteralPath (Join-Path $agentsRoot '.git'))) {
+        & $node (Join-Path $agentsRoot 'scripts/archive.mjs')
+        if ($LASTEXITCODE -ne 0) { throw 'BPC ZIP setup stopped. See the message above.' }
+    }
     $action = if ($Rollback) { 'rollback' } else { 'setup' }
     & $node (Join-Path $agentsRoot 'scripts/releases.mjs') $action
     if ($LASTEXITCODE -ne 0) { throw 'BPC setup failed. The active release was not replaced.' }

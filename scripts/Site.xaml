@@ -1,0 +1,63 @@
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        Title="BPC • Настройка проекта" Width="616" SizeToContent="Height"
+        WindowStartupLocation="CenterScreen" ResizeMode="CanMinimize"
+        Background="#F4F6F9" FontFamily="Segoe UI" FontSize="14" Foreground="#192C3A"
+        UseLayoutRounding="True">
+  <Window.Resources>
+    <Style TargetType="TextBox">
+      <Setter Property="Padding" Value="9,6"/>
+      <Setter Property="Margin" Value="0,5,0,13"/>
+      <Setter Property="BorderBrush" Value="#B7C4CF"/>
+      <Setter Property="Background" Value="White"/>
+      <Setter Property="VerticalContentAlignment" Value="Center"/>
+      <Setter Property="MaxLength" Value="255"/>
+    </Style>
+    <Style TargetType="Button">
+      <Setter Property="Padding" Value="16,8"/>
+      <Setter Property="BorderBrush" Value="#C8D1DA"/>
+      <Setter Property="Background" Value="White"/>
+      <Setter Property="Cursor" Value="Hand"/>
+    </Style>
+  </Window.Resources>
+  <DockPanel Background="#F4F6F9">
+    <Border DockPanel.Dock="Top" Background="#122E40" Padding="26,16">
+      <StackPanel>
+        <TextBlock Foreground="#72D7C6" FontWeight="SemiBold" FontSize="12">BPC  /  AGENTS 3.0</TextBlock>
+        <TextBlock Foreground="White" FontSize="23" FontWeight="SemiBold" Margin="0,3,0,0">Настройка проекта</TextBlock>
+      </StackPanel>
+    </Border>
+    <Border DockPanel.Dock="Bottom" Background="White" BorderBrush="#DFE5EB" BorderThickness="0,1,0,0" Padding="24,15">
+      <DockPanel>
+        <Button Name="ImportFile" DockPanel.Dock="Left">Загрузить site.json</Button>
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+          <Button Name="Cancel" IsCancel="True" Margin="0,0,10,0">Отмена</Button>
+          <Button Name="Save" IsDefault="True" Background="#11665F" Foreground="White" BorderBrush="#11665F" FontWeight="SemiBold">Установить BPC</Button>
+        </StackPanel>
+      </DockPanel>
+    </Border>
+    <ScrollViewer VerticalScrollBarVisibility="Auto">
+      <StackPanel Margin="26,18,26,12">
+        <TextBlock TextWrapping="Wrap" Foreground="#455A6C" Margin="0,0,0,15">Заполните поля или загрузите файл настроек команды. Сверьте адреса перед установкой. Личные ключи вы введёте позже в приложении.</TextBlock>
+        <TextBlock FontWeight="SemiBold">Jira</TextBlock>
+        <Grid>
+          <Grid.ColumnDefinitions><ColumnDefinition Width="2*"/><ColumnDefinition Width="14"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+          <StackPanel><TextBlock>Адрес сервера</TextBlock><TextBox Name="jira" ToolTip="https://jira.example.org" AutomationProperties.Name="Адрес Jira"/></StackPanel>
+          <StackPanel Grid.Column="2"><TextBlock>Ключ проекта</TextBlock><TextBox Name="project" CharacterCasing="Upper" ToolTip="DEMO" AutomationProperties.Name="Ключ Jira"/></StackPanel>
+        </Grid>
+        <TextBlock FontWeight="SemiBold">Confluence</TextBlock>
+        <Grid>
+          <Grid.ColumnDefinitions><ColumnDefinition Width="2*"/><ColumnDefinition Width="14"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+          <StackPanel><TextBlock>Адрес сервера</TextBlock><TextBox Name="confluence" ToolTip="https://wiki.example.org" AutomationProperties.Name="Адрес Confluence"/></StackPanel>
+          <StackPanel Grid.Column="2"><TextBlock>Ключ пространства</TextBlock><TextBox Name="space" ToolTip="Sandbox" AutomationProperties.Name="Ключ пространства"/></StackPanel>
+        </Grid>
+        <TextBlock FontWeight="SemiBold">Шаблоны тикетов</TextBlock>
+        <Grid>
+          <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="14"/><ColumnDefinition/></Grid.ColumnDefinitions>
+          <StackPanel><TextBlock>Сокращение заказчика</TextBlock><TextBox Name="bank" AutomationProperties.Name="Сокращение заказчика"/></StackPanel>
+          <StackPanel Grid.Column="2"><TextBlock>Команда дизайна</TextBlock><TextBox Name="design" AutomationProperties.Name="Команда дизайна"/></StackPanel>
+        </Grid>
+        <TextBlock Name="Notice" TextWrapping="Wrap" MinHeight="38" Foreground="#455A6C" Text="Укажите адреса с https:// без пути к странице. Настройки сохраняются только на этом компьютере."/>
+      </StackPanel>
+    </ScrollViewer>
+  </DockPanel>
+</Window>

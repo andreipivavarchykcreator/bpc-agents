@@ -18,7 +18,7 @@ export async function inspectUpdate(root, installed, execute = run) {
   }
   const remote = await git('remote', 'get-url', 'origin')
   if (![repository, repository.slice(0, -4)].includes(remote) || await git('branch', '--show-current') !== 'main')
-    return { error: 'Для обновления нужен клон bpc-agents на ветке main.' }
+    return { error: 'Проверьте, что BPC запущен через BPC.cmd и приложение находится на ветке main.' }
   if (await git('status', '--porcelain'))
     return { error: 'В исходниках приложения есть локальные изменения. Сохраните их отдельно перед обновлением.' }
   const head = await git('rev-parse', 'HEAD')

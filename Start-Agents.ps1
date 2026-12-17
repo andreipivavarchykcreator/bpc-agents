@@ -27,6 +27,8 @@ $node = Get-AgentsNode
 $manager = Join-Path $agentsRoot 'scripts/releases.mjs'
 $lock = Open-AgentsRuntimeLock
 $oldPath = $env:PATH
+Enable-BpcGit
+$toolPath = $env:PATH
 $oldHome = $env:DSH_HOME
 $oldWorkspace = $env:AGENTS3_WORKSPACES
 Push-Location -LiteralPath $agentsRoot
@@ -45,7 +47,7 @@ try {
     $agentsDeployment = $release.deployment
     $env:DSH_HOME = $release.home
     $env:AGENTS3_WORKSPACES = $release.workspaces
-    $env:PATH = (Split-Path $node) + ";" + (Join-Path $agentsRoot ".runtime/tools/pnpm-10.32.1") + ";" + $oldPath
+    $env:PATH = (Split-Path $node) + ";" + (Join-Path $agentsRoot ".runtime/tools/pnpm-10.32.1") + ";" + $toolPath
     $owner = Get-AgentsPortOwner $Port
     if ($owner) {
         Write-Host "Порт $Port уже занят процессом PID $owner."
@@ -79,7 +81,7 @@ try {
             $lock.Dispose()
             $env:DSH_HOME = $oldHome
             $env:AGENTS3_WORKSPACES = $oldWorkspace
-            $env:PATH = $oldPath
+            $env:PATH = $toolPath
             $env:BPC_UPDATE_RESULT = 'failed'
             try {
                 $target = [IO.File]::ReadAllText($env:BPC_UPDATE_TICKET)
@@ -100,7 +102,7 @@ try {
             $agentsDeployment = $release.deployment
             $env:DSH_HOME = $release.home
             $env:AGENTS3_WORKSPACES = $release.workspaces
-            $env:PATH = (Split-Path $node) + ";" + (Join-Path $agentsRoot ".runtime/tools/pnpm-10.32.1") + ";" + $oldPath
+            $env:PATH = (Split-Path $node) + ";" + (Join-Path $agentsRoot ".runtime/tools/pnpm-10.32.1") + ";" + $toolPath
             $NoOpen = $true
         }
     } while ($code -in @($restartExitCode, $updateExitCode))

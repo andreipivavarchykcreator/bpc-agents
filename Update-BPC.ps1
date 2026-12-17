@@ -2,6 +2,7 @@
 $ErrorActionPreference = 'Stop'
 $agentsRoot = $PSScriptRoot
 . (Join-Path $agentsRoot 'scripts/Common.ps1')
+Enable-BpcGit
 function Invoke-TeamGit {
     $result = & git -C $agentsRoot @args
     if ($LASTEXITCODE -ne 0) { throw 'Git update failed. No force checkout or reset was attempted.' }
@@ -10,7 +11,7 @@ function Invoke-TeamGit {
 $lock = Open-AgentsRuntimeLock -Exclusive
 try {
     if (!(Test-Path -LiteralPath "$agentsRoot\.git") -or (Invoke-TeamGit branch --show-current) -ne 'main') {
-        throw 'Use a Git clone of bpc-agents on main. See README.md.'
+        throw 'Run BPC.cmd once to initialize a ZIP installation, or switch the application checkout to main.'
     }
     $repo = 'https://github.com/andreipivavarchykcreator/bpc-agents.git'
     if ((Invoke-TeamGit remote get-url origin) -notin @($repo, $repo.Substring(0,$repo.Length - 4))) { throw 'Unexpected origin. See README.md.' }

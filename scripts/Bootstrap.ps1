@@ -1,5 +1,28 @@
 ﻿# Standalone Windows x64 runtime. No global installation and no administrator rights.
+function Install-BpcGit {
+    Enable-BpcGit
+    if (Get-Command git.exe -CommandType Application -ErrorAction SilentlyContinue) { return }
+    Write-Host 'Downloading Git for this BPC installation...'
+    $ProgressPreference = 'SilentlyContinue'
+    [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+    $base = Join-Path $agentsRoot '.runtime\tools'
+    $tmp = Join-Path $base ([guid]::NewGuid().ToString())
+    New-Item -ItemType Directory -Force -Path $tmp | Out-Null
+    $uri = 'https://github.com/git-for-windows/git/releases/download/v2.56.1.windows.2/MinGit-2.56.1.2-64-bit.zip'
+    Invoke-WebRequest $uri -UseBasicParsing -OutFile "$tmp\git.zip"
+    if ((Get-FileHash -LiteralPath "$tmp\git.zip" -Algorithm SHA256).Hash -ne 'e9a9cad9be796c049d2bf709aadb728d85615011675b8e0c67548bda66f30d28') {
+        throw 'MinGit archive checksum mismatch'
+    }
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    [IO.Compression.ZipFile]::ExtractToDirectory("$tmp\git.zip", "$tmp\git")
+    if (!(Test-Path -LiteralPath "$tmp\git\cmd\git.exe")) { throw 'MinGit executable missing' }
+    [IO.Directory]::Move("$tmp\git", "$base\mingit-2.56.1.2")
+    Remove-Item -LiteralPath "$tmp\git.zip"
+    Enable-BpcGit
+}
+
 function Install-BpcTools {
+    Install-BpcGit
     $base = Join-Path $agentsRoot '.runtime\tools'
     $node = 'node-v24.24.0-win-x64'
     $pnpm = 'pnpm-10.32.1'
