@@ -111,6 +111,34 @@ export function apply(ctx) {
           if (!existsSync(join(cwd, 'BPC-Workflow/workflow/REDESIGN.md'))) throw new Error('Missing workflow')
           const status = await ctx.get('agents3Atlassian').describe(cwd)
           if (status.connections.length !== 2) throw new Error('Missing connections')
+          if (tools.includes('bpc_guide')) {
+            stage = 'BPC outside default workspace'
+            const outside = process.env.AGENTS3_WORKSPACES
+            const other = await ctx.get('agents3Atlassian').describe(outside)
+            if (other.connections.length !== 2) throw new Error('Missing BPC preset connections')
+            const portable = await ctx.skills.list({ scope: scope.key, cwd: outside, signal: AbortSignal.timeout(8000) })
+            if (new Set(portable.filter(s => s.provider === 'agents3' && s.name.startsWith('bpc-')).map(s => s.name)).size !== 6)
+              throw new Error('Missing bundled BPC skills')
+            if (process.env.BPC_CHECK_SESSION === '1') {
+              stage = 'create test session'
+              const handle = await ctx.get('agents').create({
+                sessionId: 'session-' + crypto.randomUUID(),
+                meta: { cwd: outside, agentPreset: id },
+                setup: async agentCtx => { await ctx.agentPresets.mount(agentCtx, id) },
+              })
+              try {
+                const call = (name, args) => ctx.tools.getAll(scope.key).find(t => t.name === name)
+                  .execute(args, { agent: handle.agent, signal: AbortSignal.timeout(8000) })
+                stage = 'BPC session connections'
+                const listed = await call('atlassian_connections', {})
+                if (listed.connections.length !== 2) throw Error('Missing connections')
+                stage = 'BPC session template'
+                const guide = await call('bpc_guide', { file: 'RedesignParent.txt' })
+                if (!guide.text.includes('Errors and notifications')) throw Error('Missing guide')
+                stage = 'dispose test session'
+              } finally { await handle.dispose() }
+            }
+          }
         }
         result.push(id)
       }

@@ -55,7 +55,7 @@ test('If switching release fails, restore previous rules', () => {
   assert.throws(() => syncTeam(docs, old, next, () => { throw Error('busy') }), /busy/)
   assert.equal(read(join(workspace, 'AGENTS.md')), read(join(old, 'AGENTS.md')))
 })
-test('Only the local workspace is bound and a local config survives setup', () => {
+test('Default template keeps the legacy workspace path and an existing profile survives setup', () => {
   using tmp = mkdtempDisposableSync(join(tmpdir(), 'bpc-team-'))
   const home = join(tmp.path, 'profile'), file = join(home, 'agents3-atlassian.json')
   const template = join(import.meta.dirname, '../atlassian.example.json')

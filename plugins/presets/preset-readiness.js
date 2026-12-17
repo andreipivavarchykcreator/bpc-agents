@@ -16,8 +16,8 @@ export function readinessRows(input = {}) {
     label: connections?.error
       ? 'Подключения внешней системы: ' + connections.error
       : connections === undefined ? 'Подключения внешней системы: папка не выбрана'
-        : connections.status === 'outside-workspace' ? 'Подключения внешней системы: настроены для других папок'
-          : connections.total === 0 ? 'Подключения внешней системы: в этой папке не настроены'
+        : connections.status === 'outside-workspace' ? 'Подключения внешней системы: нет доступных подключений BPC'
+          : connections.total === 0 ? 'Подключения внешней системы: не настроены в пресете BPC'
           : connections.missing > 0
             ? 'Подключения внешней системы: не хватает секретов у ' + connections.missing + ' из ' + connections.total
               + (connections.protectedMissing?.length

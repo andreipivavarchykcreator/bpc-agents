@@ -21,11 +21,11 @@ const issuePattern = /^[A-Z][A-Z0-9_]{0,63}-[1-9][0-9]{0,17}$/
 export const configurationPath = () => join(process.env.DSH_HOME || join(homedir(), '.dsh'), 'agents3-atlassian.json')
 export const sha256 = value => createHash('sha256').update(value).digest('hex')
 
-export async function configuredConnections(cwd, file = configurationPath(), store, protectedOnly = false) {
-  return (await workspaceConnections(cwd, file, store, protectedOnly)).connections
+export async function configuredConnections(cwd, file = configurationPath(), store, protectedOnly = false, presetId) {
+  return (await workspaceConnections(cwd, file, store, protectedOnly, presetId)).connections
 }
 
-export async function workspaceConnections(cwd, file = configurationPath(), store, protectedOnly = false) {
+export async function workspaceConnections(cwd, file = configurationPath(), store, protectedOnly = false, presetId) {
   const raw = await readFile(file, 'utf8').catch(error => {
     if (error.code === 'ENOENT') return '{"connections":[]}'
     throw new Error('The Atlassian connection settings file could not be read.')
@@ -37,8 +37,15 @@ export async function workspaceConnections(cwd, file = configurationPath(), stor
   const canonicalCwd = isAbsolute(cwd) ? await realpath(cwd).catch(() => undefined) : undefined
   const active = []
   for (const row of rows) {
-    if (!row || typeof row.workspace !== 'string' || !isAbsolute(row.workspace)) continue
-    const root = await realpath(row.workspace).catch(() => undefined)
+    if (!row) continue
+    // Existing profiles keep the old workspace field. Only the two protected
+    // BPC bindings follow the server-side preset. Generic profiles stay local.
+    const team = (row.id === 'bpc-jira' && row.kind === 'jira' && row.credential === 'BPC_JIRA') ||
+      (row.id === 'bpc-confluence' && row.kind === 'confluence' && row.credential === 'BPC_CONFLUENCE')
+    if (team && presetId !== undefined && presetId !== 'bpc') continue
+    const portable = team && presetId === 'bpc' && store?.spec(row.credential)
+    if (!portable && (typeof row.workspace !== 'string' || !isAbsolute(row.workspace))) continue
+    const root = portable ? canonicalCwd : await realpath(row.workspace).catch(() => undefined)
     if (!root || !canonicalCwd || !within(root, canonicalCwd)) continue
     const url = typeof row.baseUrl === 'string' && URL.parse(row.baseUrl)
     const keys = (row.kind === 'jira' ? row.projects : row.spaces)

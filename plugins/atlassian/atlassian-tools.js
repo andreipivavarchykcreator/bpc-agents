@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { mkdir, realpath } from 'node:fs/promises'
+import { mkdir, readFile, realpath } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { isDeepStrictEqual } from 'node:util'
@@ -441,10 +441,11 @@ export function apply(ctx, config = {}) {
 export function registerAtlassianTools(ctx, readOnly, options = {}) {
   const credentialStore = options.credentialStore ?? ctx.get?.('agents3ProtectedCredentials')
   const fetcher = options.fetcher
+  const presetOf = exec => ctx.get?.('agentPresets')?.presetForSession(exec.agent.session) ?? null
   const find = async exec => {
     const path = await ctx.workingDirectory.ensure(exec.agent, exec.signal)
     const cwd = await realpath(path)
-    return { cwd, rows: await configuredConnections(cwd, undefined, credentialStore, options.protectedOnly) }
+    return { cwd, rows: await configuredConnections(cwd, undefined, credentialStore, options.protectedOnly, presetOf(exec)) }
   }
   const createCall = async (connection, signal) => {
     const protectedSpec = credentialStore?.spec(connection.credential)
@@ -498,7 +499,7 @@ export function registerAtlassianTools(ctx, readOnly, options = {}) {
         if (matches.length > 1) throw new Error('Multiple connections use this credential. Specify a connection ID from atlassian_connections.')
         connection = matches[0]
       }
-      if (!connection) throw new Error('No matching connection for this workspace. Use atlassian_connections.')
+      if (!connection) throw new Error('No matching connection. Check the active preset and use atlassian_connections.')
       if (!readTools.has(id) && id !== 'jira_tree' && credentialStore?.spec(connection.credential)) {
         const status = await credentialStore.status(connection.credential)
         if (!status.writeEnabled) throw new Error('The credential helper is read-only. Restart it in write mode for a confirmed change.')
@@ -508,7 +509,19 @@ export function registerAtlassianTools(ctx, readOnly, options = {}) {
     }, 300000)
   }
 
-  registerTool(ctx, 'atlassian_connections', 'List Atlassian Server/Data Center connections and their credential names for this workspace.', {}, [], async (_args, exec) => {
+  const guides = ['PROCESS.md', 'FSD.md', 'FIGMA.md', 'REDESIGN.md', 'TICKETS.md']
+  const templates = ['Coverage.md', 'DesignReview.md', 'Epic.md', 'Implementation.md', 'Questions.md',
+    'RedesignParent.txt', 'RedesignSubtask.txt', 'Subtask.md']
+  const files = [...guides, ...templates]
+  registerTool(ctx, 'bpc_guide', 'Read an installed BPC workflow or ticket template by filename in any BPC folder.',
+    { file: { type: 'string', enum: files } }, ['file'], async ({ file }, exec) => {
+      if (presetOf(exec) !== 'bpc' || !files.includes(file)) throw Error('Select a BPC guide from the list.')
+      const section = guides.includes(file) ? 'workflow' : 'templates'
+      // DSH loads this package through a junction in the web profile.
+      const path = join(await realpath(import.meta.dirname), '../../team/BPC-Workflow', section, file)
+      return { file, text: await readFile(path, 'utf8') }
+    })
+  registerTool(ctx, 'atlassian_connections', 'List available Atlassian connections for the active preset and workspace.', {}, [], async (_args, exec) => {
     const { rows } = await find(exec)
     const connections = await Promise.all(rows.map(async ({ id, kind, keys, credential, write }) => {
       const protectedSpec = credentialStore?.spec(credential)

@@ -60,10 +60,11 @@ async function startBroker(t, home, { secrets, fetcher, token = 'test-broker-tok
   return { address, token, service }
 }
 
-function toolContext({ cwd, store, fetcher, resolve = async () => ({ value: 'generic-fallback' }) }) {
+function toolContext({ cwd, store, fetcher, preset = 'bpc', resolve = async () => ({ value: 'generic-fallback' }) }) {
   const tools = new Map()
   const genericCalls = []
   registerAtlassianTools({
+    get: key => key === 'agentPresets' ? { presetForSession: () => preset } : undefined,
     tools: { register: tool => tools.set(tool.name, tool) },
     workingDirectory: { ensure: async () => cwd },
     credentials: {
@@ -210,9 +211,10 @@ test('the broker classifies server refusals, redirects and network failures with
   })
 })
 
-test('protected Jira and Confluence tools use the broker and keep fake PATs out of results', async t => {
+test('BPC uses the same protected broker from a different folder and keeps fake PATs out of results', async t => {
   const home = await tempHome(t)
-  const cwd = await writeConfig(home, [
+  const cwd = await realpath(tmpdir())
+  await writeConfig(home, [
     jiraConnection({ projects: ['DEMO', 'ANOTHER'], write: true }),
     confluenceConnection({ write: true }),
   ])
@@ -386,4 +388,30 @@ test('readiness names missing protected credentials and the BPC broker instructi
   assert.match(label, /BPC_JIRA, BPC_CONFLUENCE/)
   assert.match(label, /Ключи → БПЦ/)
   assert.doesNotMatch(label, /Windows Credential Manager/)
+})
+
+test('BPC follows the session preset, leaves generic connections local and rejects unlisted guide paths', async t => {
+  const home = await tempHome(t)
+  const cwd = await realpath(tmpdir())
+  const store = defaultProtectedCredentialStore
+  await writeConfig(home, [jiraConnection(), confluenceConnection(),
+    jiraConnection({ id: 'local', credential: 'LOCAL_PAT' })])
+  const list = async preset => {
+    const { tools } = toolContext({ cwd, store, preset })
+    const data = await tools.get('atlassian_connections').execute({ preset: 'bpc' }, exec)
+    return data.connections.map(c => c.id)
+  }
+  assert.deepEqual(await list('bpc'), ['bpc-jira', 'bpc-confluence'])
+  assert.deepEqual(await list('standard'), [])
+  assert.deepEqual(await list(null), [])
+  const { tools } = toolContext({ cwd, store })
+  const guide = file => tools.get('bpc_guide').execute({ file }, exec)
+  assert.match((await guide('RedesignParent.txt')).text, /Errors and notifications/)
+  await assert.rejects(guide('../site.json'), /Select a BPC guide/)
+  const other = toolContext({ cwd, store, preset: 'standard' })
+  await assert.rejects(other.tools.get('bpc_guide').execute({ file: 'FSD.md' }, exec), /Select a BPC guide/)
+  await writeConfig(home, [jiraConnection({ baseUrl: 'https://other.example.invalid' })])
+  await assert.rejects(list('bpc'), /fixed server/)
+  await writeConfig(home, [confluenceConnection({ spaces: ['Other'] })])
+  await assert.rejects(list('bpc'), /bound project or space/)
 })

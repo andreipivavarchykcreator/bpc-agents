@@ -498,17 +498,17 @@ window.__ModuleLoader__.load({
               + unavailableAllowed.map(item => item.provider + '/' + item.model + ' - ' + (item.reason ?? 'нет в каталоге')).join('; '))
             : null,
           connections?.error
-            ? h('p', { className: 'agents3-route-warning' }, 'Подключения папки: ' + connections.error)
+            ? h('p', { className: 'agents3-route-warning' }, 'Подключения BPC: ' + connections.error)
             : connectionRows.length
-              ? h('div', { className: 'agents3-route-line' }, h('strong', null, 'Подключения папки: '),
+              ? h('div', { className: 'agents3-route-line' }, h('strong', null, 'Подключения BPC: '),
                 connectionRows.map((row, index) => h('span', { key: row.id },
                   (index > 0 ? '; ' : '') + row.kind + ' (' + row.id + '): '
                   + (row.credentialPresent ? 'ключ есть' : row.credentialInstruction ?? ('ключа нет - ' + row.credential))
                   + (row.operations.length ? ' · ' + row.operations.join('+') : '')
                   + (row.status === 'write-disabled' ? ' · запись отключена' : ''))))
               : connections === null ? null
-                : h('p', { className: 'agents3-route-line' }, h('strong', null, 'Подключения папки: '),
-                  connections.status === 'outside-workspace' ? 'настроены для других папок' : 'не настроены')))
+                : h('p', { className: 'agents3-route-line' }, h('strong', null, 'Подключения BPC: '),
+                  connections.status === 'outside-workspace' ? 'нет доступных подключений BPC' : 'не настроены')))
     }
 
     const styles = `

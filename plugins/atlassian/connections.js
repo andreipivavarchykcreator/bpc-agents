@@ -7,7 +7,9 @@ const noStore = { 'Cache-Control': 'no-store' }
 
 async function describe(ctx, workspace) {
   const store = ctx.get('agents3ProtectedCredentials')
-  const configured = await workspaceConnections(workspace, undefined, store)
+  // This settings view describes the BPC preset. Tool calls independently
+  // check the session's actual preset before resolving protected credentials.
+  const configured = await workspaceConnections(workspace, undefined, store, false, 'bpc')
   const credentials = ctx.get('credentials')
   const connections = await Promise.all(configured.connections.map(async row => {
     const protectedSpec = store?.spec(row.credential)

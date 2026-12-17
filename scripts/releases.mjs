@@ -181,6 +181,8 @@ async function setup(requested) {
   cpSync(join(root, 'deployment.yml'), join(dir, 'deployment.yml'))
   cpSync(join(root, 'team'), join(dir, 'team'), { recursive: true })
   renderSite(root, dir, current)
+  // Ship the rendered BPC skills with the release, without writing into user folders.
+  cpSync(join(dir, 'team/skills'), join(dir, 'plugins/skills/skills'), { recursive: true })
   if (current) copyHome(current.home, home)
   configureConnections(home, join(root, 'workspace'), join(dir, 'connections.json'))
   buildBpc(cli, dir, current)

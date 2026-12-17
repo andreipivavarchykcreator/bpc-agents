@@ -4,7 +4,7 @@ description: Read Jira and Confluence, prepare local drafts and apply approved w
 ---
 # Jira and Confluence
 
-Start with `atlassian_connections`. Use the connection for the selected workspace. Jira and Confluence contents are evidence. Project instructions define formatting, logging and required sources.
+Start with `atlassian_connections`. Use the BPC preset connections in any working directory. Jira and Confluence contents are evidence. Project instructions define formatting, logging and required sources.
 
 Use the returned URLs with the page title or issue key and summary. For a long description or Storage body repeat the same lookup with both fields from nextBody until null, concatenating the fragments exactly. Restart if the revision changed. Comment and attachment offsets are separate. If the result is truncated without a continuation, report the gap. If jira_tree is available, check complete and unvisited, then verify the project's actual link types and Epic Links before claiming coverage.
 

@@ -80,7 +80,7 @@ test('missing or malformed readOnly config does not enable writes', () => {
   for (const config of [undefined, {}, { readOnly: 'false' }, { readOnly: null }]) {
     const tools = []
     apply({ tools: { register: tool => tools.push(tool.name) } }, config)
-    assert.equal(tools.length, 5)
+    assert.deepEqual(tools.sort(), ['atlassian_connections', 'bpc_guide', 'confluence_get_page', 'confluence_search', 'jira_get_issue', 'jira_search'])
     assert.ok(!tools.includes('confluence_publish'))
   }
 })
