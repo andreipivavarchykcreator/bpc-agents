@@ -1,5 +1,7 @@
 @echo off
 setlocal
+rem Prefer Windows PowerShell modules when launched from PowerShell 7.
+set "PSModulePath=%SystemRoot%\System32\WindowsPowerShell\v1.0\Modules;%PSModulePath%"
 if not exist "%~dp0.git" goto setup
 if exist "%~dp0.runtime\active.json" goto launch
 :setup
