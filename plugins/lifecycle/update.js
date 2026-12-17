@@ -27,7 +27,7 @@ export async function inspectUpdate(root, installed, execute = run) {
   return { current: installed, target, available: target !== installed || head !== installed }
 }
 
-export function updateEndpoint({ origin, inspect, schedule, busy, supported }) {
+export function updateEndpoint({ origin, inspect, schedule, busy, supported, blocked }) {
   let checking = false, offered = null
   return async request => {
     const local = new URL(origin())
@@ -44,7 +44,7 @@ export function updateEndpoint({ origin, inspect, schedule, busy, supported }) {
         const info = await inspect()
         if (info.error) return json(info, 409)
         if (info.available) offered = { target: info.target, expires: Date.now() + 120000 }
-        return json(info)
+        return json({ ...info, automatic: Boolean(blocked) })
       } catch {
         return json({ error: 'Не удалось проверить GitHub. Проверьте сеть и доступность Git. Приложение продолжает работать.' }, 502)
       } finally { checking = false }
@@ -53,6 +53,10 @@ export function updateEndpoint({ origin, inspect, schedule, busy, supported }) {
         Date.now() > offered.expires || busy()) return json({ error: 'Проверьте обновления заново.' }, 409)
     const target = offered.target
     offered = null
+    if (blocked) {
+      const reason = await blocked()
+      if (reason || busy()) return json({ error: reason || 'Операция уже выполняется.' }, 409)
+    }
     try { schedule(target) } catch { return json({ error: 'Не удалось передать запрос программе запуска.' }, 500) }
     return json({ accepted: true }, 202)
   }
@@ -66,6 +70,12 @@ export function registerUpdate(ctx, pending, stop) {
       origin: () => ctx.get('webServer').getOrigin(),
       supported: () => Boolean(root && ticket && typeof ctx.get('appExit') === 'function'),
       busy: pending,
+      blocked: async () => {
+        const stores = await ctx.get('agents3KeyProviders')?.list()
+        if (stores?.some(store => store.pending)) return 'Завершите настройку ключей и повторите обновление.'
+        if (ctx.get('agents')?.list().some(agent => agent.status === 'running'))
+          return 'Выполняется задача. Дождитесь её завершения и нажмите «Обновить BPC» снова.'
+      },
       inspect: () => inspectUpdate(root, revision),
       schedule(target) {
         writeFileSync(ticket, target, { flag: 'wx' })

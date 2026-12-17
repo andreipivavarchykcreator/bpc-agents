@@ -33,3 +33,7 @@
 - id: agent-preset-registry
   config:
     default: bpc
+
+# BPC exposes only the native DeepSeek model providers.
+- id: llm-pi-ai
+  disabled: true

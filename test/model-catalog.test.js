@@ -83,3 +83,27 @@ test('DeepSeek model selection adds official catalog entries without changing co
   const updated = await enableCatalogModels(ctx, { provider, models: ['deepseek-v4-pro'] }, signal)
   assert.deepEqual(updated.configuredModels.map(model => model.id), ['deepseek-flash', 'deepseek-v4-pro'])
 })
+
+test('BPC shows DeepSeek only and will not query other catalogs or providers', async () => {
+  const { registerProviderSettings } = await import('../plugins/models/provider-settings.js')
+  const endpoints = new Map(), queried = []
+  const ctx = {
+    connection: { fetch: { register: route => endpoints.set(route.path, route.fetch) } },
+    llm: {
+      listProviders: () => ['deepseek-official', 'deepseek-account', 'routerai', 'qwencloud', 'moonshotai', 'opencode-go'].map(id => ({ id })),
+      listModels: async id => { queried.push(id); return [{ id: 'test', description: 'fixture' }] },
+    },
+  }
+  registerProviderSettings(ctx)
+  const call = (path, body) => endpoints.get('/api/agents3/' + path.split('?')[0])(new Request('http://localhost/' + path, body && {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+  }))
+  for (const path of ['model-catalog', 'model-catalog?full']) {
+    const response = await call(path)
+    assert.deepEqual((await response.json()).map(row => row.id), ['deepseek-official', 'deepseek-account'])
+  }
+  assert.deepEqual(queried, ['deepseek-official','deepseek-account','deepseek-official','deepseek-account'])
+  assert.equal((await call('model-catalog?provider=routerai')).status, 422)
+  assert.equal((await call('model-catalog', { provider: 'moonshotai', model: 'x' })).status, 422)
+  assert.equal((await call('provider-check', { provider: 'opencode-go', probe: true })).status, 422)
+})

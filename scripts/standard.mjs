@@ -75,9 +75,30 @@ export function rebase(before, edited, next, path = 'standard') {
   return edited
 }
 
+// Migrate only the copied profile, retaining existing DeepSeek selections
+// and all credentials. The previous snapshot remains usable on rollback.
+export function migrateDefault(source, yaml) {
+  const doc = yaml.parseDocument(source, { customTags: [{ tag: 'tag:yaml.org,2002:js', resolve: value => value }] })
+  if (doc.errors.length) throw Error('Cannot read the model selection in this profile.')
+  if (!yaml.isSeq(doc.contents)) return source
+  let changed = false
+  for (const row of doc.contents.items) {
+    if (!yaml.isMap(row) || row.get('id') !== 'agent-default-model') continue
+    const provider = row.getIn(['config', 'provider'])
+    if (!provider || provider === 'deepseek-official' || provider === 'deepseek-account') continue
+    row.setIn(['config', 'provider'], 'deepseek-official')
+    row.setIn(['config', 'model'], 'deepseek-flash')
+    row.deleteIn(['config', 'reasoningEffort'])
+    changed = true
+  }
+  return changed ? String(doc) : source
+}
+
 function rebaseFile(file, before, next, codec, yaml) {
   if (!existsSync(file)) return
-  const source = read(file)
+  const original = read(file)
+  const source = migrateDefault(original, yaml)
+  if (source !== original) writeFileSync(file, source)
   const rows = codec.parseEntryYaml(source) ?? []
   const index = rows.findLastIndex(row => row.id === 'preset-bpc' && row.config && (!row.name || row.name === preset))
   if (index < 0) return

@@ -32,12 +32,11 @@ function capabilities(model) {
 
 export const routeId = (provider, model) => JSON.stringify([provider, model])
 
+export const isDeepSeekProvider = id => id === 'deepseek-official' || id === 'deepseek-account'
+
 export async function activeModels(ctx) {
-  const providers = ctx.llm.listProviders()
-  const profiles = settings(ctx)?.value?.providers ?? {}
+  const providers = ctx.llm.listProviders().filter(provider => isDeepSeekProvider(provider.id))
   const lists = await Promise.allSettled(providers.map(async provider => {
-    const ref = profiles[provider.id]?.apiKeyEnv
-    const available = !ref || Boolean((await ctx.credentials.resolve(ref))?.value)
     const models = await ctx.llm.listModels(provider.id)
     return {
       id: provider.id, name: provider.name ?? provider.id,
@@ -45,7 +44,7 @@ export async function activeModels(ctx) {
         const metadata = model.description ? model : await ctx.llm.resolveModelInfo(provider.id, model.id).catch(() => model)
         return {
           id: routeId(provider.id, model.id), provider: provider.id, model: model.id,
-          name: model.name ?? model.id, description: description(metadata), capabilities: capabilities(metadata), enabled: true, available,
+          name: model.name ?? model.id, description: description(metadata), capabilities: capabilities(metadata), enabled: true, available: true,
         }
       })),
     }
@@ -145,25 +144,7 @@ export async function providerModelCatalog(ctx, provider, signal) {
   }
 }
 
-export async function fullModelCatalog(ctx, signal) {
-  const [groups, catalogs] = await Promise.all([
-    activeModels(ctx), Promise.all(Object.keys(endpoints).filter(id => id !== 'deepseek-official' && (id !== 'qwencloud' || profileOf(ctx, id)))
-      .map(provider => providerModelCatalog(ctx, provider, signal))),
-  ])
-  for (const catalog of catalogs) {
-    const group = groups.find(item => item.id === catalog.id)
-    if (!group) {
-      groups.push(catalog)
-      continue
-    }
-    const models = new Map(group.models.map(model => [model.model, model]))
-    for (const model of catalog.models) models.set(model.model, { ...models.get(model.model), ...model })
-    group.discovery = catalog.discovery
-    group.models = [...models.values()]
-    if (catalog.discovery === 'unavailable') group.unavailable = true
-  }
-  return groups
-}
+export const fullModelCatalog = activeModels
 
 export async function enableCatalogModels(ctx, { provider, model, models = [model] }, signal) {
   if (!Object.hasOwn(endpoints, provider) || !Array.isArray(models) || !models.length || models.length > 100 ||

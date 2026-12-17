@@ -23,6 +23,7 @@ function registerLifecycle(ctx) {
         restartPending,
         revision: process.env.BPC_REVISION || null,
         updateResult: process.env.BPC_UPDATE_RESULT || null,
+        updateError: process.env.BPC_UPDATE_ERROR || null,
       }, { headers: noStore })
     },
   }))

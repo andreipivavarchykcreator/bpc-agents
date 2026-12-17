@@ -3,6 +3,7 @@
 import { configureConnections, syncTeam } from './team.mjs'
 import { renderSite } from './site.mjs'
 import { buildBpc } from './standard.mjs'
+import { verifyCandidate } from './verify-candidate.mjs'
 import { execFileSync } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempDisposableSync, readFileSync,
@@ -96,7 +97,8 @@ async function check(info) {
   const sharedPatch = join(info.home, 'cordis.patch.yml')
   if (existsSync(sharedPatch)) cpSync(sharedPatch, join(home, 'cordis.patch.yml'))
   const args = ['--profile', 'web', '--patch', info.deployment]
-  const env = { AGENTS3_WORKSPACES: join(home, 'documents'), DSH_AGENTS_HOME: join(home, 'agents') }
+  const env = { BPC_DEEPSEEK_ONLY: json(join(info.dir, 'release.json')).deepSeekOnly ? '1' : '0',
+    AGENTS3_WORKSPACES: join(home, 'documents'), DSH_AGENTS_HOME: join(home, 'agents') }
   syncTeam(env.AGENTS3_WORKSPACES, null, join(info.dir, 'team'), () => {})
   configureConnections(home, env.AGENTS3_WORKSPACES, join(info.dir, 'connections.json'))
   if (existsSync(join(info.dir, 'plugins/resource-keys/package.json'))) env.AGENTS3_KEY_UI = '1'
@@ -197,8 +199,10 @@ async function setup(requested) {
   linkBundles(dir, home, cli, packages(dir))
   const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8', windowsHide: true }).trim()
   const revision = existsSync(join(root, '.git')) && !git('status', '--porcelain') ? git('rev-parse', 'HEAD') : null
-  save(join(dir, 'release.json'), { version, cli: owner, unified: true, revision })
-  await check(describe(id))
+  if (process.env.BPC_EXPECTED_REVISION && revision !== process.env.BPC_EXPECTED_REVISION)
+    throw Error('Update source changed before activation. Check local changes and retry.')
+  save(join(dir, 'release.json'), { version, cli: owner, unified: true, deepSeekOnly: true, revision })
+  await verifyCandidate(() => check(describe(id)))
   const project = syncTeam(join(root, 'workspace'), current && join(current.dir, 'team'), join(dir, 'team'), () => activate(id, current?.id))
   console.log('BPC workspace: ' + project)
   console.log('Activated ' + id + '. Home: ' + home)

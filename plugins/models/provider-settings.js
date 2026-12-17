@@ -1,5 +1,5 @@
-import { activeModels, fullModelCatalog, enableCatalogModels, providerModelCatalog } from './model-catalog.js'
-import { readProviderAccount, deepSeekSettings, providerSettings } from './provider-account.js'
+import { isDeepSeekProvider, activeModels, fullModelCatalog, enableCatalogModels, providerModelCatalog } from './model-catalog.js'
+import { readProviderAccount, deepSeekSettings } from './provider-account.js'
 import { modelLinkState, summarizeAllowedModels, summarizeDelegation } from './route-links.js'
 import { classifyProbeError, classifyProbeStatus, probeRequest } from './provider-check.js'
 
@@ -65,15 +65,15 @@ export function registerProviderSettings(ctx, readDeepSeekBalance) {
     },
   })
   const disposers = [
-    route('default-model', ['GET'], async () => normalizeDefaultModel(
-      ctx.get('agentDefaultModel')?.currentSelection?.(),
-    )),
+    route('default-model', ['GET'], async () => {
+      const current = ctx.get('agentDefaultModel')?.currentSelection?.()
+      return isDeepSeekProvider(current?.provider) ? normalizeDefaultModel(current) : null
+    }),
     route('routes-info', ['GET'], async request => {
       const signal = AbortSignal.any([request.signal, AbortSignal.timeout(6_000)])
       const groups = (await activeModels(ctx)).filter(group => group.models.length > 0)
-      const discoveryProviders = new Set(['deepseek-official', 'moonshotai', 'routerai', 'opencode-go', 'qwencloud'])
       const providers = await Promise.all(groups.map(async group => {
-        if (!discoveryProviders.has(group.id)) return { id: group.id, status: 'not-configured', models: [] }
+        if (group.id !== 'deepseek-official') return { id: group.id, status: 'not-configured', models: [] }
         try {
           const catalog = await providerModelCatalog(ctx, group.id, signal)
           return {
@@ -97,7 +97,7 @@ export function registerProviderSettings(ctx, readDeepSeekBalance) {
       let selection
       try {
         const routes = ctx.get('subagentModelSelection')?.allowedRoutes()
-        selection = routes === undefined ? undefined : { enabled: true, allowedModels: routes }
+        selection = routes === undefined ? undefined : { enabled: true, allowedModels: routes.filter(row => isDeepSeekProvider(row.provider)) }
       } catch {
         selection = undefined
       }
@@ -118,12 +118,10 @@ export function registerProviderSettings(ctx, readDeepSeekBalance) {
     }),
     route('provider-check', ['POST'], async (request, _query, body) => {
       const provider = typeof body?.provider === 'string' ? body.provider : ''
-      if (!provider) throw new Error('Укажите провайдера для проверки.')
+      if (provider !== 'deepseek-official') throw new Error('В BPC доступен только DeepSeek.')
       const model = typeof body?.model === 'string' && body.model ? body.model : undefined
-      const profile = provider === 'deepseek-official'
-        ? deepSeekSettings(ctx)?.value
-        : providerSettings(ctx)?.value?.providers?.[provider]
-      const keyName = profile?.apiKeyEnv ?? (provider === 'deepseek-official' ? 'DEEPSEEK_API_KEY' : undefined)
+      const profile = deepSeekSettings(ctx)?.value
+      const keyName = profile?.apiKeyEnv ?? 'DEEPSEEK_API_KEY'
       const credential = keyName ? await ctx.credentials.resolve(keyName) : undefined
       let catalog
       try {
@@ -167,6 +165,7 @@ export function registerProviderSettings(ctx, readDeepSeekBalance) {
     }),
     route('model-catalog', ['GET', 'POST'], async (request, query, body) => {
       const provider = query.get('provider')
+      if ((provider || body) && (provider || body?.provider) !== 'deepseek-official') throw new Error('В BPC доступен только DeepSeek.')
       if (body) {
         const updated = await enableCatalogModels(ctx, provider ? { ...body, provider } : body, request.signal)
         if (provider) return updated

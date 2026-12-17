@@ -40,7 +40,7 @@ export function apply(ctx) {
       ctx.emit(ctx.get('webServer'), 'webserver/entry-url', origin, entries)
       const entry = entries.find(item => item.open && new URL(item.url).origin === new URL(origin).origin)
       if (!entry) throw new Error('No local web entry')
-      const login = await fetch(entry.url, { redirect: 'manual', signal: AbortSignal.timeout(6000) })
+      const login = await fetch(entry.url, { redirect: 'manual', signal: AbortSignal.timeout(15000) })
       const cookie = login.headers.getSetCookie().map(line => line.split(';')[0]).join('; ')
       if (!cookie) throw new Error('No login cookie')
       await login.body?.cancel()
@@ -50,7 +50,7 @@ export function apply(ctx) {
       })) {
         stage = 'API ' + path
         const response = await fetch(new URL('/api/agents3/' + path, origin), {
-          signal: AbortSignal.timeout(process.env.AGENTS3_HISTORY ? 90000 : 6000), redirect: 'error', headers: { cookie, origin },
+          signal: AbortSignal.timeout(process.env.AGENTS3_HISTORY ? 90000 : 15000), redirect: 'error', headers: { cookie, origin },
         })
         if (response.status !== status) {
           stage += ' HTTP ' + response.status
@@ -72,6 +72,17 @@ export function apply(ctx) {
           stage += ' HTTP ' + invalid.status
           throw new Error('Unexpected response')
         }
+      }
+      if (process.env.BPC_DEEPSEEK_ONLY === '1') {
+        stage = 'DeepSeek model providers'
+        const llm = ctx.get('llm')
+        const active = llm.listProviders().map(row => row.id)
+        const choices = (await llm.listConfigurableProviders()).map(row => row.provider)
+        const allowed = id => id === 'deepseek-official' || id === 'deepseek-account'
+        for (const items of [active, choices]) {
+          if (!items.includes('deepseek-official') || !items.every(allowed)) throw Error('Unexpected provider')
+        }
+        if (!allowed(ctx.get('agentDefaultModel')?.currentSelection()?.provider)) throw Error('Missing DeepSeek default')
       }
       const result = []
       stage = 'preset inventory'

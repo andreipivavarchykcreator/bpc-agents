@@ -187,24 +187,45 @@ body:has([data-agents3-nav="settings"]) .agents3-lifecycle-main { visibility: hi
             store.update({ phase: 'idle' })
             return
           }
-          if (!window.confirm('Обновить BPC до версии ' + version + '?\n\nОбновятся приложение, пресет, плагины и правила. Сервер перезапустится. Сохраните работу, завершите активные задачи и закройте отдельный помощник ключей.')) {
+          if (!offer.automatic && !window.confirm('Обновить BPC до версии ' + version + '?\n\nОбновятся приложение, пресет, плагины и правила. Сервер перезапустится. Сохраните работу, завершите активные задачи и закройте отдельный помощник ключей.')) {
             store.update({ phase: 'idle' })
             return
           }
-          store.update({ phase: 'updating' })
-          const accepted = await post({ action: 'install', target: offer.target })
-          if (!accepted?.accepted) throw new Error('Сервер не подтвердил установку.')
-          const deadline = Date.now() + 600000
+          store.update({ phase: 'updating', message: 'Устанавливаем ' + version + '. После проверки приложение перезапустится автоматически.' })
+          let uncertain = false
+          try {
+            const accepted = await post({ action: 'install', target: offer.target })
+            if (!accepted?.accepted) throw new Error('Сервер не подтвердил установку.')
+          } catch (error) {
+            // Shutdown can win the race with delivery of the HTTP 202. Never
+            // submit a second install; wait for proof from the new server.
+            if (error.name !== 'TypeError' && error.name !== 'TimeoutError') throw error
+            uncertain = true
+            store.update({ message: 'Связь с сервером прервалась. Проверяем запуск версии ' + version + '…' })
+          }
+          const started = Date.now()
+          const deadline = started + 600000
           while (Date.now() < deadline) {
             await delay(1500)
             let next
             try { next = await api('lifecycle', { signal: AbortSignal.timeout(4000) }) }
             catch { continue }
-            if (!next?.bootId || next.bootId === current.bootId) continue
-            if (next.updateResult !== 'installed' || next.revision !== offer.target) {
-              throw new Error('Сервер снова работает, но новая версия не подтверждена. Проверьте сообщения в окне BPC.cmd.')
+            if (!next?.bootId) continue
+            if (next.bootId === current.bootId) {
+              if (uncertain && !next.restartPending && Date.now() - started > 10000) throw new Error('Сервер не получил запрос. Нажмите «Обновить BPC» снова.')
+              continue
             }
-            store.update({ phase: 'updated', message: 'Установлена версия ' + version + '. Перезагружаем интерфейс.' })
+            if (next.revision !== offer.target) {
+              const reason = {
+                source: 'Не удалось получить или проверить файлы из GitHub.',
+                setup: 'Сборка или проверка запуска не прошла.',
+                activation: 'Не удалось активировать новую сборку.',
+                locked: 'Папка приложения занята другим процессом.',
+              }[next.updateError] || 'Обновление не завершилось.'
+              throw new Error(reason + ' Запущена версия ' + (next.revision?.slice(0, 7) || 'без номера') +
+                ', ожидалась ' + version + '. Подробности в окне BPC.cmd.')
+            }
+            store.update({ phase: 'updated', revision: next.revision, message: 'Установлена версия ' + version + '. Перезагружаем интерфейс.' })
             setTimeout(() => window.location.reload(), 1600)
             return
           }
@@ -288,13 +309,13 @@ body:has([data-agents3-nav="settings"]) .agents3-lifecycle-main { visibility: hi
       },
       h('button', {
         type: 'button', className: 'agents3-lifecycle-button agents3-lifecycle-update',
-        title: 'Обновить BPC из GitHub' + (state.revision ? ' · ' + state.revision.slice(0, 7) : ''),
+        title: 'Установить обновление из GitHub и перезапустить BPC' + (state.revision ? ' · ' + state.revision.slice(0, 7) : ''),
         'aria-label': 'Обновить BPC', disabled: busy, onClick: () => void update(),
       }, h('svg', {
         width: 14, height: 14, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor',
         strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true,
       }, h('path', { d: 'M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5' })),
-      h('span', null, state.phase === 'checking' ? 'Проверяем…' : 'Обновить BPC')),
+      h('span', null, state.phase === 'checking' ? 'Проверяем…' : 'Обновить BPC' + (placement === 'settings' && state.revision ? ' · ' + state.revision.slice(0, 7) : ''))),
       h('button', {
         type: 'button',
         className: 'agents3-lifecycle-button agents3-lifecycle-restart',

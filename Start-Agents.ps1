@@ -59,6 +59,7 @@ try {
     $updateExitCode = 76
     $env:BPC_INSTALL_ROOT = $agentsRoot
     $env:BPC_UPDATE_RESULT = $null
+    $env:BPC_UPDATE_ERROR = $null
     do {
         $env:BPC_REVISION = $release.revision
         $env:BPC_UPDATE_TICKET = Join-Path $agentsRoot ('.runtime\update-' + [guid]::NewGuid().ToString('N'))
@@ -76,6 +77,7 @@ try {
             }
         }
         $env:BPC_UPDATE_RESULT = $null
+        $env:BPC_UPDATE_ERROR = $null
         if ($code -eq $updateExitCode) {
             # Only the launcher may update. The server and its helpers have exited.
             $lock.Dispose()
@@ -89,7 +91,15 @@ try {
                 Remove-Item -LiteralPath $env:BPC_UPDATE_TICKET
                 $env:BPC_UPDATE_TICKET = $null
                 & "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File (Join-Path $agentsRoot 'Update-BPC.ps1') -ExpectedRevision $target
-                if ($LASTEXITCODE -ne 0) { throw 'BPC update stopped. Keeping the last verified release.' }
+                if ($LASTEXITCODE -ne 0) {
+                    $env:BPC_UPDATE_ERROR = switch ($LASTEXITCODE) {
+                        11 { 'locked' }
+                        12 { 'setup' }
+                        13 { 'activation' }
+                        default { 'source' }
+                    }
+                    throw 'BPC update stopped. See the messages above.'
+                }
                 $env:BPC_UPDATE_RESULT = 'installed'
             } catch {
                 Write-Warning $_.Exception.Message
@@ -98,6 +108,10 @@ try {
             $lock = Open-AgentsRuntimeLock
             $node = Get-AgentsNode
             $release = Get-AgentsRelease
+            if ($env:BPC_UPDATE_RESULT -eq 'installed' -and $release.revision -ne $target) {
+                $env:BPC_UPDATE_RESULT = 'failed'
+                $env:BPC_UPDATE_ERROR = 'activation'
+            }
             $agentsCli = $release.cli
             $agentsDeployment = $release.deployment
             $env:DSH_HOME = $release.home

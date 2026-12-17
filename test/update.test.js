@@ -99,3 +99,66 @@ test('Unsupported hosts, cross-origin requests, network errors and no changes le
     assert.deepEqual(calls, [])
   }
 })
+
+test('running tasks block install without stopping the server', async () => {
+  const { handle, calls } = endpoint({ blocked: async () => 'Task in progress' })
+  assert.equal((await (await handle(request('check'))).json()).automatic, true)
+  assert.equal((await handle(request('install', target))).status, 409)
+  assert.deepEqual(calls, [])
+})
+
+test('one click installs once, tolerates a dropped acknowledgement and verifies the restarted revision', async () => {
+  for (const mismatch of [false, true]) {
+    const slots = new Map(), alerts = []
+    let factory, reads = 0, installs = 0, reloads = 0
+    const window = {
+      __ModuleLoader__: { load: module => { factory = module.factory } },
+      alert: message => alerts.push(message),
+      location: { reload: () => { reloads++ } },
+    }
+    const fetch = async (path, options) => {
+      if (!options.body) {
+        reads++
+        if (reads === 2) throw TypeError('server offline')
+        return Response.json(reads === 1 ? { bootId: 'original', revision: old } :
+          { bootId: 'next', revision: mismatch ? old : target, updateError: mismatch ? 'setup' : null })
+      }
+      const body = JSON.parse(options.body)
+      if (body.action === 'check') return Response.json({ automatic: true, available: true, target })
+      assert.equal(body.target, target)
+      installs++
+      if (!mismatch) throw TypeError('lost response')
+      return Response.json({ accepted: true })
+    }
+    runInNewContext(readFileSync(new URL('../plugins/lifecycle/shutdown-button/client.js', import.meta.url), 'utf8'),
+      { window, fetch, AbortSignal, setTimeout: fn => queueMicrotask(fn) })
+    const plugin = factory(() => ({
+      createElement: (type, props, ...children) => typeof type === 'function' ? type(props) : { type, props, children },
+      useEffect() {}, useSyncExternalStore: (_, snapshot) => snapshot(),
+    }))
+    plugin.apply({ effect() {}, slots: {
+      inject: (_, setup) => setup(), register: ({ id }, render) => slots.set(id, render),
+    } })
+    const render = slots.get('agents3-lifecycle-buttons')
+    render().children[0].props.onClick()
+    await new Promise(resolve => setImmediate(resolve))
+    assert.equal(installs, 1)
+    assert.equal(reloads, mismatch ? 0 : 1)
+    if (mismatch) assert.match(alerts[0], /bbbbbbb.*aaaaaaa/)
+    else assert.deepEqual(alerts, [])
+  }
+})
+
+test('retry a transient launch failure once but do not mask a broken build', async () => {
+  const { verifyCandidate } = await import('../scripts/verify-candidate.mjs')
+  const noDelay = async () => {}
+  let count = 0
+  await verifyCandidate(async () => { if (!count++) throw Error('Startup check failed at disposable web login') }, noDelay)
+  assert.equal(count, 2)
+  count = 0
+  await assert.rejects(verifyCandidate(async () => { count++; throw Error('Missing plugin') }, noDelay), /Missing plugin/)
+  assert.equal(count, 1)
+  count = 0
+  await assert.rejects(verifyCandidate(async () => { count++; throw Error('Missing startup check result.') }, noDelay), /Missing startup/)
+  assert.equal(count, 2)
+})
