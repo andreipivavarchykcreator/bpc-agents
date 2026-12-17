@@ -1,0 +1,27 @@
+{
+  "name": "agents3-aether",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./host.js",
+    "./package.json": "./package.json",
+    "./client": "./theme.js",
+    "./atlassian-tools": "./compat.js"
+  },
+  "engines": {
+    "dsh": "0.3.0-rc.2"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-theme"
+      ]
+    }
+  }
+}

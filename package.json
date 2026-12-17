@@ -1,0 +1,9 @@
+{
+  "name": "agents3",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "check": "node scripts/releases.mjs check"
+  }
+}

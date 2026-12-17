@@ -1,0 +1,3 @@
+[Figma - <Mobile or IB>|<url>]
+
+All requirements (scope, AC, FSD) - see parent {PROJECT}-<number>.

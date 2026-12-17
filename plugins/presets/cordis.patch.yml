@@ -1,0 +1,10 @@
+- id: workspace-changes
+  config:
+    timeoutMs: 30000
+- insert:
+    - id: agents3-presets
+      name: agents3-presets
+    - id: agents3-preset-editor
+      name: ./preset-editor/host.js
+    - id: agents3-session-config-ui
+      name: ./session-config-ui/host.js

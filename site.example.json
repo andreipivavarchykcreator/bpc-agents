@@ -1,0 +1,8 @@
+{
+  "jira": "https://jira.example.invalid",
+  "confluence": "https://confluence.example.invalid",
+  "project": "DEMO",
+  "space": "Sandbox",
+  "bank": "Example",
+  "design": "Design Team"
+}

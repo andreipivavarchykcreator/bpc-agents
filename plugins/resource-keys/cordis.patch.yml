@@ -1,0 +1,5 @@
+- insert:
+    - id: agents3-resource-keys
+      name: agents3-resource-keys
+    - id: agents3-resource-keys-ui
+      name: ./resource-keys-ui/host.js

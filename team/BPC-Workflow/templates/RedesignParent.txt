@@ -1,0 +1,41 @@
+[Figma - Mobile|<mobile-block-url>]
+[Figma - IB|<ib-block-url>]
+
+In scope:
+
+1. <Functionality>
+ * <Scope boundary, if needed.>
+ * Flow description - [<page title>|<url>].
+
+2. <Business process not obvious from Figma>
+ * <Trigger, rule and outcome.>
+ * <Configurable parameters and confirmed defaults.>
+
+3. Errors and notifications
+ * Inline errors
+ ** <Each applicable validation and its trigger>
+ * Modal errors
+ ** <Each applicable error and its trigger>
+ * Notifications and empty states
+ ** <Each applicable scenario>
+ * Update [{BANK} Retail Errors and Notifications|<errors-page-url>], section <section>. For each scenario, specify the trigger and whether validation is performed on the frontend or backend. Record the RB code and description when provided. If RB returns only a code, record that code. Add the user-facing texts in English and Arabic. Document any additional errors identified during implementation.
+
+Figma to implement:
+
+Mobile:
+ * [<exact mobile block name>|<block-url>]
+
+IB:
+ * [<exact IB block name>|<block-url>]
+
+AC:
+ * <One testable functional outcome per line.>
+ * All listed errors and notifications are handled as documented on the [Errors and Notifications page|<errors-page-url>].
+ * All user-facing texts, including error messages and notifications, are configurable unless {BANK} supplies the text for display.
+ * All user-facing texts are available in English and Arabic.
+ * The [Errors and Notifications page|<errors-page-url>] is updated with the applicable error codes, descriptions and translations.
+
+Note:
+ * Figma may still change.
+ * BPC asked to remove <item> ([Figma update requests ({DESIGN})|<requests-url>], point <number>). <What stays.>
+ * <Shared feature> is implemented in <key>. It is still used here and included in the estimate.

@@ -1,0 +1,11 @@
+{
+  "base": "standard",
+  "exclude": ["tool-cordis", "tool-plugin-market"],
+  "configure": {
+    "tool-fs": { "applyPatch": false },
+    "compaction/compaction-basic": { "thresholdRatio": 0.45, "retainRatio": 0.12 }
+  },
+  "prepend": [
+    { "id": "atlassian-tools", "name": "agents3-atlassian/tools", "config": { "readOnly": false } }
+  ]
+}

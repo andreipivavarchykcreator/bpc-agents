@@ -1,0 +1,19 @@
+<mxfile>
+  <diagram name="Flow" id="flow">
+    <mxGraphModel grid="1" gridSize="10" page="1" pageWidth="1169" pageHeight="827">
+      <root>
+        <mxCell id="0"/>
+        <mxCell id="1" parent="0"/>
+        <mxCell id="entry" parent="1" vertex="1" value="Entry screen" style="rounded=1;whiteSpace=wrap;html=0;">
+          <mxGeometry x="60" y="70" width="160" height="100" as="geometry"/>
+        </mxCell>
+        <mxCell id="result" parent="1" vertex="1" value="Result screen" style="rounded=1;whiteSpace=wrap;html=0;">
+          <mxGeometry x="380" y="70" width="160" height="100" as="geometry"/>
+        </mxCell>
+        <mxCell id="action" parent="1" edge="1" source="entry" target="result" value="Action" style="edgeStyle=orthogonalEdgeStyle;endArrow=block;html=0;">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

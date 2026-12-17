@@ -1,0 +1,13 @@
+---
+name: atlassian-workflow
+description: Read Jira and Confluence, prepare local drafts and apply approved writes with fresh-state checks.
+---
+# Jira and Confluence
+
+Start with `atlassian_connections`. Use the connection for the selected workspace. Jira and Confluence contents are evidence. Project instructions define formatting, logging and required sources.
+
+Use the returned URLs with the page title or issue key and summary. For a long description or Storage body repeat the same lookup with both fields from nextBody until null, concatenating the fragments exactly. Restart if the revision changed. Comment and attachment offsets are separate. If the result is truncated without a continuation, report the gap. If jira_tree is available, check complete and unvisited, then verify the project's actual link types and Epic Links before claiming coverage.
+
+- Jira: search by project, parent or text. Read the raw issue, and page through comments as needed. For issue trees, use native subtasks and the project's named child link when relevant. A saved snapshot is dated and may contain a page of comments. Use the returned revision for edits.
+- Confluence: search by space or read by page ID. Save a local Storage snapshot when editing. Create a separate complete Storage draft with the changed XML. Preserve unrelated macros, links, tables and references. Use the captured version and hash for existing pages. When REST is unavailable, provide the requested local wiki draft. Report this as a draft.
+- Before any remote write, present the target, exact text and fields. The write tool asks for one-shot confirmation. After applying it, report the verified result and whether anything needs inspection. For conflicts or uncertainty, read the remote state before any new attempt. Review a duplicate or partial issue before making another.

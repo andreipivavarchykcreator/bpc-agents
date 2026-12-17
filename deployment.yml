@@ -1,0 +1,35 @@
+- id: hmr
+  config:
+    base: !!js "process.getBuiltinModule('node:url').pathToFileURL(process.cwd()).href"
+    root:
+      - plugins
+- id: workspace-controller
+  config:
+    documentsDirectory: !!js "process.env.AGENTS3_WORKSPACES || process.getBuiltinModule('node:path').resolve('workspace')"
+
+# Modules already removed or disabled in Agents 2.0 that must not be active in Agents 3.0.
+- id: session-log-deepseek
+  disabled: true
+- id: ui-settings-account
+  disabled: true
+- id: ui-account-notifications
+  disabled: true
+- id: ui-message-feedback
+  disabled: true
+
+# PTC, Minimal and the newer Chat preset are not part of the Agents 3.0 set.
+# This fresh profile has no old sessions that depend on these preset ids.
+- id: preset-ptc
+  disabled: true
+- id: preset-minimal
+  disabled: true
+- id: preset-chat
+  disabled: true
+
+- id: preset-standard
+  disabled: true
+- id: preset-cordis
+  disabled: true
+- id: agent-preset-registry
+  config:
+    default: bpc

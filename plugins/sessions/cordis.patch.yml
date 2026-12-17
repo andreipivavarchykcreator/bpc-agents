@@ -1,0 +1,7 @@
+- insert:
+    - id: agents3-sessions
+      name: agents3-sessions
+    - id: agents3-session-alert-ui
+      name: ./session-alert-ui/host.js
+    - id: agents3-session-query
+      name: '@deepseek-ai/dsh-tool-session-query'

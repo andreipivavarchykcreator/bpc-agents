@@ -1,0 +1,19 @@
+<mxfile>
+  <diagram name="Rules" id="rules">
+    <mxGraphModel grid="1" gridSize="10" page="1" pageWidth="1169" pageHeight="827">
+      <root>
+        <mxCell id="0"/>
+        <mxCell id="1" parent="0"/>
+        <mxCell id="entity" parent="1" vertex="1" value="Entity&#10;PK: id&#10;Field: value" style="whiteSpace=wrap;html=0;align=left;spacing=12;">
+          <mxGeometry x="60" y="70" width="210" height="100" as="geometry"/>
+        </mxCell>
+        <mxCell id="rule" parent="1" vertex="1" value="Rule&#10;FK: entity id&#10;Condition: field = value&#10;Outcome: result&#10;Source: section and quote" style="whiteSpace=wrap;html=0;align=left;spacing=12;">
+          <mxGeometry x="400" y="70" width="320" height="140" as="geometry"/>
+        </mxCell>
+        <mxCell id="relation" parent="1" edge="1" source="entity" target="rule" value="1 to many" style="edgeStyle=orthogonalEdgeStyle;endArrow=block;html=0;">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

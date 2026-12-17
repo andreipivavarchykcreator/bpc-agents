@@ -1,0 +1,22 @@
+{
+  "connections": [
+    {
+      "id": "bpc-jira",
+      "kind": "jira",
+      "workspace": "C:\\replace-with-absolute-BPC-workspace-path",
+      "baseUrl": "https://jira.example.invalid",
+      "credential": "BPC_JIRA",
+      "projects": ["DEMO"],
+      "write": true
+    },
+    {
+      "id": "bpc-confluence",
+      "kind": "confluence",
+      "workspace": "C:\\replace-with-absolute-BPC-workspace-path",
+      "baseUrl": "https://confluence.example.invalid",
+      "credential": "BPC_CONFLUENCE",
+      "spaces": ["Sandbox"],
+      "write": true
+    }
+  ]
+}

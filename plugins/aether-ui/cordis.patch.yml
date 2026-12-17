@@ -1,0 +1,10 @@
+- id: ui-theme
+  config:
+    preference: dark
+- insert:
+    - id: agents3-theme-host
+      name: agents3-aether
+    - id: agents3-aether-navigation
+      name: ./aether-navigation/host.js
+    - id: agents3-aether-model-usage
+      name: ./aether-model-usage/host.js

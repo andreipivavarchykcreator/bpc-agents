@@ -1,0 +1,28 @@
+- id: llm-pi-ai
+  config:
+    providers:
+      moonshotai:
+        displayName: Kimi (Moonshot AI)
+        apiKeyEnv: MOONSHOT_API_KEY
+        models:
+          - id: kimi-k3.1-pro
+      routerai:
+        displayName: RouterAI
+        apiKeyEnv: ROUTERAI_API_KEY
+        api: openai-completions
+        baseURL: https://routerai.ru/api/v1
+        models:
+          - id: openai/gpt-6.1-sol
+            name: GPT-6.1 Sol
+            input: [text, image]
+            compat:
+              maxTokensField: max_tokens
+      opencode-go:
+        displayName: OpenCode Go
+        apiKeyEnv: OPENCODE_API_KEY
+        models: []
+- insert:
+    - id: agents3-models
+      name: agents3-models
+    - id: agents3-provider-settings-ui
+      name: ./provider-settings-ui/host.js

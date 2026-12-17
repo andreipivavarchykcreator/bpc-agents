@@ -1,0 +1,10 @@
+- insert:
+    - id: agents3-skills
+      name: '@deepseek-ai/dsh-skill-filesystem'
+      config:
+        providerName: agents3
+        includeDefaultRoots: false
+        bundledSkillDir: !!js >-
+          process.getBuiltinModule('node:path').join(
+            process.getBuiltinModule('node:module').createRequire(baseUrl).resolve('agents3-skills/package.json'),
+            '..', 'skills')

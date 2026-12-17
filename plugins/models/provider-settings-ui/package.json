@@ -1,0 +1,7 @@
+{
+  "name": "agents3-provider-settings-ui",
+  "private": true,
+  "type": "module",
+  "exports": { "./client": "./client.js" },
+  "dsh": { "client": { "platform": "web", "immediately": true } }
+}

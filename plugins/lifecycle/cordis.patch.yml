@@ -1,0 +1,5 @@
+- insert:
+    - id: agents3-lifecycle
+      name: agents3-lifecycle
+    - id: agents3-shutdown-ui
+      name: ./shutdown-button/host.js
