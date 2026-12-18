@@ -9,15 +9,11 @@ async function describe(ctx, workspace) {
   const store = ctx.get('agents3ProtectedCredentials')
   // This settings view describes the BPC preset. Tool calls independently
   // check the session's actual preset before resolving protected credentials.
-  const configured = await workspaceConnections(workspace, undefined, store, false, 'bpc')
-  const credentials = ctx.get('credentials')
+  const configured = await workspaceConnections(workspace, undefined, store, 'bpc')
   const connections = await Promise.all(configured.connections.map(async row => {
-    const protectedSpec = store?.spec(row.credential)
-    const protectedStatus = protectedSpec ? await store.status(row.credential) : null
-    const present = protectedSpec
-      ? protectedStatus.configured
-      : (await credentials?.describe(row.credential))?.configured === true
-    const write = row.write && (!protectedSpec || protectedStatus.writeEnabled)
+    const protectedStatus = await store.status(row.credential)
+    const present = protectedStatus.configured
+    const write = present && row.write && protectedStatus.writeEnabled
     return {
       id: row.id,
       kind: row.kind,
@@ -26,16 +22,14 @@ async function describe(ctx, workspace) {
       keys: row.keys,
       credential: row.credential,
       credentialPresent: present,
-      ...(protectedSpec ? {
-        credentialSource: protectedStatus.source,
-        credentialState: protectedStatus.state,
-        credentialInstruction: protectedStatus.instruction,
-      } : {}),
+      credentialSource: protectedStatus.source,
+      credentialState: protectedStatus.state,
+      credentialInstruction: protectedStatus.instruction,
       status: !present ? 'credential-missing' : write ? 'ready' : 'write-disabled',
       operations: !present ? [] : row.kind === 'jira'
         ? (write ? ['чтение', 'запись'] : ['чтение'])
         : (write ? ['чтение', 'публикация'] : ['чтение']),
-      ...(present ? {} : { reason: protectedSpec ? protectedStatus.instruction : 'нужен секрет ' + row.credential }),
+      ...(present ? {} : { reason: protectedStatus.instruction }),
     }
   }))
   return { workspace, status: configured.status, connections }

@@ -107,11 +107,11 @@ test('Confluence edit preserves the draft payload and aborts when the version ch
 
 test('HTTP transports pin credentials to the configured origin and classify mutation failures without retrying', async () => {
   let requests = 0
-  const call = createAtlassianClient(jira, 'fixture-secret', exec.signal, async (url, options) => {
+  const call = createAtlassianClient(jira, exec.signal, async (url, options) => {
     requests++
     assert.equal(url.origin, jira.baseUrl)
     assert.equal(options.redirect, 'error')
-    assert.equal(options.headers.Authorization, 'Bearer fixture-secret')
+    assert.equal(options.headers.Authorization, undefined)
     return new Response(null, { status: 503 })
   })
   await assert.rejects(call('rest/api/2/issue', { method: 'POST', body: {} }), UncertainWrite)
@@ -147,21 +147,28 @@ test('The registered write waits for the human and never posts a rejected change
   })
   const cwd = await realpath(home)
   await writeFile(join(home, 'agents3-atlassian.json'), JSON.stringify({ connections: [
-    { id: 'demo', kind: 'jira', baseUrl: jira.baseUrl, workspace: cwd, credential: 'DEMO_PAT', write: true, projects: ['DEV'] },
+    { id: 'demo', kind: 'jira', baseUrl: jira.baseUrl, workspace: cwd, credential: 'BPC_JIRA', write: true, projects: ['DEV'] },
   ] }))
   const tools = new Map()
   const calls = []
   const resolved = []
   const previous = issue('Before')
-  t.mock.method(globalThis, 'fetch', async (_url, options) => {
-    calls.push(options.method)
-    return Response.json(previous)
-  })
+  const store = {
+    spec: key => key === 'BPC_JIRA',
+    bind: row => row.keys,
+    status: async () => ({ configured: true, writeEnabled: true, state: 'ready', source: 'broker' }),
+    request: async (_key, options) => {
+      calls.push(options.method)
+      return { status: 200, body: JSON.stringify(previous) }
+    },
+  }
   let releaseApproval
   let signalApproval
   const waiting = new Promise(resolve => { signalApproval = resolve })
   const decision = new Promise(resolve => { releaseApproval = resolve })
   atlassianTools({
+    get: key => key === 'agents3ProtectedCredentials' ? store
+      : key === 'agentPresets' ? { presetForSession: () => 'bpc' } : undefined,
     tools: { register: tool => tools.set(tool.name, tool) },
     workingDirectory: { ensure: async () => cwd },
     credentials: { resolve: async name => {
@@ -177,12 +184,13 @@ test('The registered write waits for the human and never posts a rejected change
     } },
   }, { readOnly: false })
   const args = {
-    connection: 'DEMO_PAT', action: 'edit', key: previous.key, expected_revision: jiraVersion(previous),
+    connection: 'BPC_JIRA', action: 'edit', key: previous.key, expected_revision: jiraVersion(previous),
     fields: { description: 'After' },
   }
   const write = tools.get('jira_write_issue')
   assert.deepEqual(await tools.get('atlassian_connections').execute({}, exec), {
-    connections: [{ id: 'demo', kind: 'jira', keys: ['DEV'], credential: 'DEMO_PAT', write: true }],
+    connections: [{ id: 'demo', kind: 'jira', keys: ['DEV'], credential: 'BPC_JIRA', write: true,
+      credentialPresent: true, credentialSource: 'broker', credentialState: 'ready' }],
   })
   await assert.rejects(write.execute({ ...args, connection: 'OTHER_PAT' }, exec), /No matching connection/)
   const first = assert.rejects(write.execute(args, { ...exec, name: 'jira_write_issue', callId: 'test' }), /not approved/)
@@ -195,5 +203,5 @@ test('The registered write waits for the human and never posts a rejected change
   }
   await first
   assert.deepEqual(calls, ['GET'])
-  assert.deepEqual(resolved, ['DEMO_PAT', 'DEMO_PAT'])
+  assert.deepEqual(resolved, [])
 })

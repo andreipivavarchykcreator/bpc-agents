@@ -4,6 +4,15 @@ const issueKey = /^DEMO-[1-9]\d{0,17}$/
 const onlyKeys = (data, names) => data && typeof data === 'object' && !Array.isArray(data)
   && Object.keys(data).every(key => names.includes(key))
 
+function safeAttachment(path) {
+  const match = /^\/download\/attachments\/[1-9]\d{0,29}\/([^/]+)$/.exec(path)
+  if (!match) return false
+  try {
+    const name = decodeURIComponent(match[1])
+    return name !== '.' && name !== '..' && !/[/\\\x00-\x1f]|%[0-9a-f]{2}/i.test(name)
+  } catch { return false }
+}
+
 export function inScope({ spec, method, url, body }) {
   const path = url.pathname
   if (method === 'GET') {
@@ -13,7 +22,8 @@ export function inScope({ spec, method, url, body }) {
         /^\/rest\/api\/2\/issue\/DEMO-[1-9]\d{0,17}(\/(comment|transitions))?$/.test(path)
     }
     return path === '/rest/api/content/search' ||
-      /^\/rest\/api\/content\/[1-9]\d{0,29}(\/child\/attachment)?$/.test(path)
+      /^\/rest\/api\/content\/[1-9]\d{0,29}(\/child\/attachment)?$/.test(path) ||
+      safeAttachment(path)
   }
   if (url.search || !body) return false
   let data
@@ -46,6 +56,8 @@ export function inScope({ spec, method, url, body }) {
 
 export function pageToVerify({ spec, method, url, body }) {
   if (spec.kind !== 'confluence') return
+  const download = /^\/download\/attachments\/([1-9]\d{0,29})\/[^/]+$/.exec(url.pathname)
+  if (method === 'GET' && download) return download[1]
   if (method === 'POST') return JSON.parse(body).ancestors?.[0]?.id
   if (method === 'PUT' || url.pathname.endsWith('/child/attachment')) return url.pathname.split('/')[4]
 }

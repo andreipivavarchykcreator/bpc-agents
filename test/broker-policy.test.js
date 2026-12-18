@@ -53,9 +53,48 @@ test('Confluence checks the page space before sending edits or returning attachm
       return Response.json({ id: '12', type: 'page', space: { key: 'OTHER' } })
     },
   })
-  for (const payload of [page, { url: page.url + '/child/attachment' }])
+  for (const payload of [page, { url: page.url + '/child/attachment' },
+    { url: 'https://confluence.example.invalid/download/attachments/12/file.png?version=1' }])
     await assert.rejects(broker.request('BPC_CONFLUENCE', payload), { code: 'invalid-request' })
-  assert.deepEqual(calls, Array(2).fill([page.url + '?expand=space', 'GET']))
+  assert.deepEqual(calls, Array(3).fill([page.url + '?expand=space', 'GET']))
+})
+
+test('Confluence attachment downloads require a scoped page and return base64 through the broker', async t => {
+  const secret = 'fixture-sandbox'
+  const calls = []
+  const bytes = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x00, 0xff])
+  const downloadUrl = 'https://confluence.example.invalid/download/attachments/12/file.png?version=1'
+  const broker = await helper(t, {
+    fetcher: async (url, opts) => {
+      calls.push({ url: String(url), opts })
+      if (String(url).startsWith('https://confluence.example.invalid/rest/api/content/12?expand=space')) {
+        return Response.json({ id: '12', type: 'page', space: { key: 'Sandbox' } })
+      }
+      if (String(url).startsWith('https://confluence.example.invalid/download/attachments/12/')) {
+        return new Response(bytes, { status: 200, headers: { 'content-type': 'image/png' } })
+      }
+      throw new Error('unexpected destination ' + url)
+    },
+  })
+  const result = await broker.request('BPC_CONFLUENCE', { url: downloadUrl })
+  assert.equal(result.status, 200)
+  assert.equal(result.encoding, 'base64')
+  assert.equal(result.contentType, 'image/png')
+  assert.deepEqual(Buffer.from(result.bodyBase64, 'base64'), bytes)
+  assert.equal(result.body, null)
+  assert.equal(JSON.stringify(result).includes(secret), false)
+  assert.equal(calls.length, 2)
+  assert.equal(calls[0].opts.headers.Authorization, 'Bearer ' + secret)
+  assert.equal(calls[1].opts.headers.Authorization, 'Bearer ' + secret)
+  assert.equal(calls[1].opts.headers.Accept, '*/*')
+  assert.equal(calls[1].opts.headers.Authorization.includes(secret), true)
+  for (const url of [
+    'https://confluence.example.invalid/download/attachments/12/../other/file.png',
+    'https://confluence.example.invalid/download/thumbnails/12/file.png',
+    'https://confluence.example.invalid/download/attachments/0/file.png',
+  ]) {
+    await assert.rejects(broker.request('BPC_CONFLUENCE', { url }), { code: 'invalid-request' })
+  }
 })
 
 test('missing policy never falls back to ordinary credentials', async t => {

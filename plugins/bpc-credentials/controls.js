@@ -34,6 +34,7 @@ async function checkLogin(broker, ref) {
 
 export function desktopProvider({ broker = createBrokerClient(), hasVault = () => existsSync(vaultPath()),
   start = launch } = {}) {
+  let switching = false
   let child, waiting = false, editing = false, busy = false, notice = '', disposed = false
   const resources = Object.entries(PROTECTED_CREDENTIALS).map(([ref, spec]) =>
     ({ ref, label: (spec.kind === 'jira' ? 'Jira' : 'Confluence') + ' · ' + spec.resource }))
@@ -43,6 +44,8 @@ export function desktopProvider({ broker = createBrokerClient(), hasVault = () =
     ['setup', { label: 'Настроить ключи', run: () => run('setup') }],
     ['serve', { label: 'Открыть для чтения', run: () => run('serve') }],
     ['write', { label: 'Открыть с подтверждением записи', run: () => run('write') }],
+    ['enable-write', { label: 'Включить запись с подтверждением', run: () => run('enable-write') }],
+    ['disable-write', { label: 'Оставить только чтение', run: () => run('disable-write') }],
     ['lock', { label: 'Заблокировать', run: () => run('lock') }],
     ['cancel', { label: 'Отменить', run: () => run('cancel') }],
   ])
@@ -63,24 +66,25 @@ export function desktopProvider({ broker = createBrokerClient(), hasVault = () =
     }
     const labels = active ? Object.fromEntries([...editTargets].map(([key, ref]) =>
       [key, current.targets[ref] ? 'Изменить' : 'Добавить ключ'])) : {}
-    const allowed = busy || disposed ? [] : waiting ? ['cancel']
-      : active ? ['lock', ...(child?.connected ? edits : []), ...availableChecks]
+    const modes = child?.connected ? [current.writeEnabled ? 'disable-write' : 'enable-write', ...edits] : []
+    const allowed = busy || disposed || switching ? [] : waiting ? ['cancel']
+      : active ? ['lock', ...modes, ...availableChecks]
       : child || current.state === 'unavailable' ? [] : vault ? ['serve', 'write', ...edits] : ['setup']
-    const mode = current.writeEnabled ? 'Каждая запись требует двух подтверждений.' : 'Открыто только для чтения.'
-    const message = waiting ? 'Завершите ввод в отдельном окне Windows.'
+    const mode = current.writeEnabled ? 'Чтение и запись. Каждая запись требует двух подтверждений.' : 'Открыто только для чтения.'
+    const message = switching ? 'Меняем режим доступа…' : waiting ? 'Завершите ввод в отдельном окне Windows.'
       : active ? [notice, mode, child?.connected
-        ? 'Ключи вводятся в отдельном окне и остаются в помощнике. Для смены режима заблокируйте хранилище.'
-        : 'Помощник запущен отдельно. Для изменения ключей нажмите «Заблокировать».'].filter(Boolean).join(' ')
+        ? 'Режим действует для Jira и Confluence до блокировки или выхода из приложения.'
+        : 'Для управления из этого окна нажмите «Заблокировать» и снова выберите режим.'].filter(Boolean).join(' ')
       : current.state === 'unavailable' ? 'Помощник недоступен. Проверьте состояние ещё раз.'
       : notice || (vault ? 'Хранилище заблокировано. Выберите сервис для изменения ключа или режим доступа. После сохранения включится чтение.'
         : 'Задайте мастер-пароль и введите личные токены в отдельном окне Windows. После сохранения откроется доступ для чтения.')
     const states = Object.fromEntries(resources.map(({ ref }) => [ref, active
       ? current.targets[ref] ? results.get(ref)?.text ?? 'Ключ есть' : 'Ключ не добавлен'
       : vault ? 'Заблокировано' : 'Не настроено']))
-    return { allowed, labels, states, message, pending: waiting || busy || (!!child && !active) }
+    return { allowed, labels, states, message, pending: switching || waiting || busy || (!!child && !active) }
   }
   async function run(mode) {
-    if (disposed || busy) return false
+    if (disposed || busy || switching) return false
     busy = true
     try {
       if (mode === 'cancel') {
@@ -90,6 +94,13 @@ export function desktopProvider({ broker = createBrokerClient(), hasVault = () =
         return true
       }
       if (waiting) return false
+      if (mode === 'enable-write' || mode === 'disable-write') {
+        if (!child?.connected) return false
+        notice = ''
+        child.send(mode)
+        switching = true
+        return true
+      }
       if (checks.has(mode)) {
         const ref = checks.get(mode)
         const message = await checkLogin(broker, ref)
@@ -117,6 +128,7 @@ export function desktopProvider({ broker = createBrokerClient(), hasVault = () =
       const finish = code => {
         if (worker !== child) return
         results.clear()
+        switching = false
         child = undefined
         editing = waiting = false
         notice = code === 2 ? 'Ввод отменён.' : code === 3 ? 'Проверьте мастер-пароль и повторите попытку.'
@@ -124,6 +136,10 @@ export function desktopProvider({ broker = createBrokerClient(), hasVault = () =
       }
       worker.on('message', data => {
         if (child !== worker) return
+        if (switching && (data === 'switched' || data === 'busy')) {
+          switching = false
+          if (data === 'busy') notice = 'Идёт операция. Повторите смену режима после её завершения.'
+        }
         if (data === 'ready') waiting = false
         if (editing && typeof data === 'string') {
           const messages = new Map([

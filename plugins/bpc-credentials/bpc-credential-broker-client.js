@@ -22,12 +22,14 @@ export function brokerErrorMessage(code, target) {
       return 'PAT для ' + target + ' не добавлен в хранилище BPC. Нажмите «Добавить ключ» у нужного сервиса в разделе «Ключи → БПЦ».'
     case 'write-denied':
       return 'Запись отклонена в помощнике BPC.'
+    case 'outcome-unknown':
+      return 'Нет ответа на запрос записи. Перед повтором перечитайте объект.'
     case 'network':
       return 'Сетевая ошибка или ошибка ответа сервера Atlassian.'
     case 'redirect':
       return 'Сервер Atlassian вернул редирект; запрос не выполнен.'
     case 'response-too-large':
-      return 'Ответ сервера Atlassian больше 6 МБ.'
+      return 'Превышен лимит ответа Atlassian (6 МБ для данных, 32 МБ для вложения).'
     case 'invalid-request':
       return 'Недопустимый запрос к хранилищу BPC.'
     case 'broker-error':
@@ -75,6 +77,8 @@ async function sendBrokerRequest({ file, fetcher, readFileImpl, timeoutMs }, pat
     })
   } catch (error) {
     if (signal?.aborted) throw error
+    if (path === '/request' && JSON.parse(body).method !== 'GET')
+      throw new CredentialBrokerError('outcome-unknown', brokerErrorMessage('outcome-unknown'))
     throw new CredentialBrokerError('not-running', brokerErrorMessage('not-running'))
   }
   let text
@@ -144,7 +148,9 @@ export function createBrokerClient({
       if (!protectedCredentialSpec(target)) {
         throw new CredentialBrokerError('invalid-request', brokerErrorMessage('invalid-request', target))
       }
-      const options = request?.method && request.method !== 'GET'
+      const download = target === 'BPC_CONFLUENCE' && URL.parse(request?.url)?.pathname.startsWith('/download/attachments/')
+      const options = download ? { ...transport, timeoutMs: Math.max(150000, timeoutMs) }
+        : request?.method && request.method !== 'GET'
         ? { ...transport, timeoutMs: Math.max(95000, timeoutMs) } : transport
       const data = await sendBrokerRequest(options, '/request', {
         method: 'POST',
@@ -156,10 +162,17 @@ export function createBrokerClient({
         }),
         target,
       }, signal)
-      if (!data || !Number.isInteger(data.status) || (data.body !== null && typeof data.body !== 'string')) {
+      if (!data || !Number.isInteger(data.status) || (data.body !== null && typeof data.body !== 'string') ||
+          (data.bodyBase64 !== undefined && typeof data.bodyBase64 !== 'string')) {
         throw new CredentialBrokerError('broker-error', brokerErrorMessage('broker-error', target))
       }
-      return { status: data.status, body: data.body }
+      return {
+        status: data.status,
+        body: data.body,
+        ...(typeof data.bodyBase64 === 'string' ? { bodyBase64: data.bodyBase64 } : {}),
+        ...(typeof data.encoding === 'string' ? { encoding: data.encoding } : {}),
+        ...(typeof data.contentType === 'string' ? { contentType: data.contentType } : {}),
+      }
     },
   }
 }

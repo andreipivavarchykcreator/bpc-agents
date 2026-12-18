@@ -8,8 +8,11 @@ import { PROTECTED_CREDENTIALS } from './bpc-credential-specs.js'
 
 const MAX_REQUEST_BYTES = 1024 * 1024
 const MAX_RESPONSE_BYTES = 6 * 1024 * 1024
+const MAX_DOWNLOAD_BYTES = 32 * 1024 * 1024
+const DOWNLOAD_TIMEOUT_MS = 120000
 const ALLOWED_METHODS = new Set(['GET', 'POST', 'PUT'])
 const ALLOWED_PATH = /^\/rest\/api\//
+const DOWNLOAD_PATH = /^\/download\/attachments\/[1-9]\d{0,29}\/[^/]+$/
 const REDACTED = '[redacted]'
 const REQUEST_TIMEOUT_MS = 20000
 
@@ -85,7 +88,8 @@ function validateRequest(payload, specs) {
     throw new RequestError('invalid-request')
   }
   if (parsed.protocol !== 'https:' || parsed.origin !== spec.origin || parsed.username ||
-      parsed.password || parsed.hash || !ALLOWED_PATH.test(parsed.pathname)) {
+      parsed.password || parsed.hash || !(ALLOWED_PATH.test(parsed.pathname) ||
+        (spec.kind === 'confluence' && DOWNLOAD_PATH.test(parsed.pathname)))) {
     throw new RequestError('invalid-request')
   }
   if (body !== undefined && body !== null && typeof body !== 'string') {
@@ -97,8 +101,8 @@ function validateRequest(payload, specs) {
   return { target, spec, method, url: parsed, body: body ?? null }
 }
 
-async function readResponseText(response, limit = MAX_RESPONSE_BYTES) {
-  if (!response.body) return ''
+async function readResponseBytes(response, limit = MAX_RESPONSE_BYTES) {
+  if (!response.body) return Buffer.alloc(0)
   const reader = response.body.getReader()
   const chunks = []
   let bytes = 0
@@ -114,7 +118,11 @@ async function readResponseText(response, limit = MAX_RESPONSE_BYTES) {
     await reader.cancel().catch(() => {})
     reader.releaseLock()
   }
-  return Buffer.concat(chunks).toString('utf8')
+  return Buffer.concat(chunks)
+}
+
+async function readResponseText(response, limit = MAX_RESPONSE_BYTES) {
+  return (await readResponseBytes(response, limit)).toString('utf8')
 }
 
 function isRedirectError(error) {
@@ -135,9 +143,10 @@ async function performRequest({ secrets, fetcher }, { target, spec, method, url,
   if (typeof secret !== 'string' || !secret) {
     return { status: 409, body: { error: 'missing-credential' } }
   }
+  const download = spec.kind === 'confluence' && method === 'GET' && DOWNLOAD_PATH.test(url.pathname)
   const headers = {
     Authorization: 'Bearer ' + secret,
-    Accept: 'application/json',
+    Accept: download ? '*/*' : 'application/json',
     'Accept-Encoding': 'identity',
   }
   if (body !== null) headers['Content-Type'] = 'application/json; charset=utf-8'
@@ -148,7 +157,7 @@ async function performRequest({ secrets, fetcher }, { target, spec, method, url,
       headers,
       body: body ?? undefined,
       redirect: 'error',
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      signal: AbortSignal.timeout(download ? DOWNLOAD_TIMEOUT_MS : REQUEST_TIMEOUT_MS),
     })
   } catch (error) {
     return { status: 200, body: { error: isRedirectError(error) ? 'redirect' : 'network' } }
@@ -162,6 +171,18 @@ async function performRequest({ secrets, fetcher }, { target, spec, method, url,
     return { status: 200, body: { status: response.status, body: null } }
   }
   try {
+    if (download) {
+      const bytes = await readResponseBytes(response, MAX_DOWNLOAD_BYTES)
+      const contentType = response.headers.get('content-type') || 'application/octet-stream'
+      if (bytes.includes(secret) || contentType.includes(secret)) throw new RequestError('invalid-request')
+      return { status: 200, body: {
+        status: response.status,
+        body: null,
+        bodyBase64: bytes.toString('base64'),
+        encoding: 'base64',
+        contentType,
+      } }
+    }
     let text = await readResponseText(response)
     if (checkLogin) {
       // The identity response never leaves the helper, including for unexpected HTTP 200 pages.
@@ -190,6 +211,7 @@ export function createBrokerService({ secrets, token, fetcher = fetch, specs = P
   let locked = false
   let writing = false
   const server = createServer(async (request, response) => {
+    let ownsWrite = false
     try {
       if (!isAuthorized(request, tokenBytes)) {
         sendJson(response, 401, { error: 'unauthorized' })
@@ -238,12 +260,12 @@ export function createBrokerService({ secrets, token, fetcher = fetch, specs = P
         if (locked || (parsed.method !== 'GET' && writing)) return sendJson(response, 409, { error: 'busy' })
         if (parsed.method !== 'GET') {
           writing = true
-          const release = () => { writing = false }
-          response.once('close', release)
+          ownsWrite = true
         }
         if (parsed.method !== 'GET' && await authorizeWrite(parsed) !== true) {
           return sendJson(response, 403, { error: 'write-denied' })
         }
+        if (response.destroyed) return
         const pageId = pageToVerify(parsed)
         if (pageId) {
           const url = new URL('/rest/api/content/' + pageId + '?expand=space', parsed.spec.origin)
@@ -259,10 +281,18 @@ export function createBrokerService({ secrets, token, fetcher = fetch, specs = P
     } catch {
       if (!response.headersSent) sendJson(response, 500, { error: 'broker-error' })
       else response.destroy()
+    } finally {
+      if (ownsWrite) writing = false
     }
   })
   return {
     server,
+    // Only the owning process can switch via IPC. Never accept a mode over HTTP.
+    setWritePolicy(confirm) {
+      if (locked || writing || (confirm !== undefined && typeof confirm !== 'function')) return false
+      authorizeWrite = confirm
+      return true
+    },
     canEdit: () => !locked && !writing,
     listen(port = 0, host = '127.0.0.1') {
       return new Promise((resolve, reject) => {

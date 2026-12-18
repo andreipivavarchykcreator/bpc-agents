@@ -33,7 +33,7 @@ export async function readWorkspaceFile(ctx, exec, cwd, path, maxBytes) {
   return ctx.fs.readBytes(target, exec.signal, maxBytes)
 }
 
-export async function saveWorkspaceText(ctx, exec, cwd, path, text) {
+export async function saveWorkspaceFile(ctx, exec, cwd, path, data) {
   if (typeof path !== 'string' || !path.trim() || isAbsolute(path) || !within(cwd, resolve(cwd, path))) {
     throw new Error('Choose a relative output path inside the selected workspace.')
   }
@@ -41,6 +41,8 @@ export async function saveWorkspaceText(ctx, exec, cwd, path, text) {
   const absolute = ctx.fs.processPath(target)
   if (!within(cwd, absolute)) throw new Error('The output must be inside the selected workspace.')
   const policy = ctx.get('sandboxPolicy')?.resolve({ session: exec.agent.session })
-  await ctx.fs.writeText(target, text, { kind: 'createIfAbsent' }, exec.signal, policy)
+  const intent = { kind: 'createIfAbsent' }
+  if (typeof data === 'string') await ctx.fs.writeText(target, data, intent, exec.signal, policy)
+  else await ctx.fs.writeBytes(target, data, intent, exec.signal, policy)
   return absolute
 }

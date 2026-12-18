@@ -21,11 +21,11 @@ const issuePattern = /^[A-Z][A-Z0-9_]{0,63}-[1-9][0-9]{0,17}$/
 export const configurationPath = () => join(process.env.DSH_HOME || join(homedir(), '.dsh'), 'agents3-atlassian.json')
 export const sha256 = value => createHash('sha256').update(value).digest('hex')
 
-export async function configuredConnections(cwd, file = configurationPath(), store, protectedOnly = false, presetId) {
-  return (await workspaceConnections(cwd, file, store, protectedOnly, presetId)).connections
+export async function configuredConnections(cwd, file = configurationPath(), store, presetId) {
+  return (await workspaceConnections(cwd, file, store, presetId)).connections
 }
 
-export async function workspaceConnections(cwd, file = configurationPath(), store, protectedOnly = false, presetId) {
+export async function workspaceConnections(cwd, file = configurationPath(), store, presetId) {
   const raw = await readFile(file, 'utf8').catch(error => {
     if (error.code === 'ENOENT') return '{"connections":[]}'
     throw new Error('The Atlassian connection settings file could not be read.')
@@ -39,7 +39,7 @@ export async function workspaceConnections(cwd, file = configurationPath(), stor
   for (const row of rows) {
     if (!row) continue
     // Existing profiles keep the old workspace field. Only the two protected
-    // BPC bindings follow the server-side preset. Generic profiles stay local.
+    // BPC bindings follow the server-side preset. Unmanaged credentials are ignored.
     const team = (row.id === 'bpc-jira' && row.kind === 'jira' && row.credential === 'BPC_JIRA') ||
       (row.id === 'bpc-confluence' && row.kind === 'confluence' && row.credential === 'BPC_CONFLUENCE')
     if (team && presetId !== undefined && presetId !== 'bpc') continue
@@ -56,9 +56,9 @@ export async function workspaceConnections(cwd, file = configurationPath(), stor
       active.some(connection => connection.id === row.id)) throw new Error('Invalid or duplicate Atlassian connection for this workspace.')
     const baseUrl = url.href.replace(/\/$/, '')
     const managed = store?.spec(row.credential)
-    if (!managed && protectedOnly) continue
     if (!managed && row.credential.startsWith('BPC_')) throw new Error('Protected credential provider is required.')
-    const scopedKeys = managed ? store.bind({ credential: row.credential, kind: row.kind, baseUrl, keys }) : keys
+    if (!managed) continue
+    const scopedKeys = store.bind({ credential: row.credential, kind: row.kind, baseUrl, keys })
     active.push({
       id: row.id, root, kind: row.kind, baseUrl, credential: row.credential,
       keys: scopedKeys, write: row.write === true,
@@ -109,17 +109,7 @@ async function responseJson(response) {
   return bytes ? JSON.parse(Buffer.concat(chunks).toString('utf8')) : null
 }
 
-function redactSecret(value, secret) {
-  if (typeof secret !== 'string' || !secret) return value
-  if (typeof value === 'string') return value.includes(secret) ? value.split(secret).join('[redacted]') : value
-  if (Array.isArray(value)) return value.map(item => redactSecret(item, secret))
-  if (value !== null && typeof value === 'object') {
-    for (const key of Object.keys(value)) value[key] = redactSecret(value[key], secret)
-  }
-  return value
-}
-
-export function createAtlassianClient(connection, secret, signal, fetcher = fetch) {
+export function createAtlassianClient(connection, signal, brokerFetch) {
   const baseUrl = new URL(connection.baseUrl)
   if (baseUrl.protocol !== 'https:' || baseUrl.username || baseUrl.password) {
     throw new Error('The Atlassian connection must use an HTTPS origin.')
@@ -135,10 +125,9 @@ export function createAtlassianClient(connection, secret, signal, fetcher = fetc
     signal.throwIfAborted()
     let response
     try {
-      const authorization = typeof secret === 'string' && secret ? { Authorization: `Bearer ${secret}` } : {}
-      response = await fetcher(url, {
-        method, redirect: 'error', signal: AbortSignal.any([signal, AbortSignal.timeout(20000)]),
-        headers: { ...authorization, Accept: 'application/json',
+      response = await brokerFetch(url, {
+        method, redirect: 'error', signal,
+        headers: { Accept: 'application/json',
           ...(body === undefined ? {} : { 'Content-Type': 'application/json; charset=utf-8' }) },
         body: body === undefined ? undefined : JSON.stringify(body),
       })
@@ -149,7 +138,7 @@ export function createAtlassianClient(connection, secret, signal, fetcher = fetc
         }
         throw new UncertainWrite('The write outcome is unknown. Check the remote state before retrying.')
       }
-      return redactSecret(await responseJson(response), secret)
+      return await responseJson(response)
     } catch (error) {
       if (error instanceof AtlassianHttpError || error instanceof UncertainWrite ||
           error instanceof AtlassianCredentialError) throw error

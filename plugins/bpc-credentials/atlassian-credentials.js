@@ -36,10 +36,10 @@ function statusFor(name, overall) {
     state,
     source: CREDENTIAL_SOURCE,
     writable: false,
-    writeEnabled: overall.writeEnabled === true,
+    writeEnabled: state === 'ready' && overall.writeEnabled === true,
     targetName: name,
     instruction: state === 'ready' && !overall.writeEnabled
-      ? 'Помощник работает только на чтение.'
+      ? 'Включено только чтение. В «Ключи → БПЦ» нажмите «Включить запись с подтверждением».'
       : instructionFor(state),
   }
 }

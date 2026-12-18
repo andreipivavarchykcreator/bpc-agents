@@ -206,3 +206,30 @@ test('targeted edit protects other keys and never publishes an uncommitted value
   assert.deepEqual(live, { BPC_JIRA: 'fixture', BPC_CONFLUENCE: 'wiki' })
   assert.deepEqual(decryptVaultDocument(readFileSync(file, 'utf8'), password), live)
 })
+
+test('the UI switches modes on the same unlocked worker and waits for acknowledgement', async () => {
+  const providers = keyProviders(), sent = []
+  const child = Object.assign(new EventEmitter(), { connected: true, send: msg => sent.push(msg) })
+  let current = { state: 'not-running' }
+  const provider = desktopProvider({ broker: { status: async () => current }, hasVault: () => true,
+    start(mode) { assert.equal(mode, 'serve'); return child } })
+  providers.register(provider)
+  const run = key => providers.run('bpc', key)
+  assert.ok(await run('serve'))
+  current = { state: 'ready', targets: { BPC_JIRA: true }, writeEnabled: false }
+  child.emit('message', 'ready')
+  assert.equal(await run('disable-write'), false)
+  assert.ok(await run('enable-write'))
+  assert.deepEqual((await provider.status()).allowed, [])
+  child.emit('message', 'busy')
+  assert.match((await provider.status()).message, /Повторите/)
+  assert.ok(await run('enable-write'))
+  current.writeEnabled = true
+  child.emit('message', 'switched')
+  assert.match((await provider.status()).message, /двух подтверждений/)
+  assert.ok(await run('disable-write'))
+  current.writeEnabled = false
+  child.emit('message', 'switched')
+  assert.match((await provider.status()).message, /только для чтения/)
+  assert.deepEqual(sent, ['enable-write', 'enable-write', 'disable-write'])
+})

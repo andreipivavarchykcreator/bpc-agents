@@ -7,10 +7,10 @@ import {
   AtlassianCredentialError, checkIssue, checkKey, configurationPath, configuredConnections, confluencePage,
   createAtlassianClient, jiraIssue, jiraVersion, literal, numericId, pageVersion, sha256, UncertainWrite,
 } from './atlassian-client.js'
-import { boolean, integer, object, readWorkspaceFile, registerTool, saveWorkspaceText, string } from './tool-support.js'
+import { boolean, integer, object, readWorkspaceFile, registerTool, saveWorkspaceFile, string } from './tool-support.js'
 
 export const name = 'agents3-atlassian'
-export const inject = ['tools', 'fs', 'workingDirectory', 'credentials', 'approval']
+export const inject = ['tools', 'fs', 'workingDirectory', 'approval']
 
 const connectionArg = {
   connection: { ...string, description: 'A configured connection ID or its credential name from atlassian_connections.' },
@@ -156,7 +156,7 @@ function previewValue(value, revision, args) {
 }
 
 async function saveSnapshot(ctx, context, kind, id, data) {
-  return saveWorkspaceText(ctx, context.exec, context.cwd, snapshotPath(kind, id), JSON.stringify(data, null, 2) + '\n')
+  return saveWorkspaceFile(ctx, context.exec, context.cwd, snapshotPath(kind, id), JSON.stringify(data, null, 2) + '\n')
 }
 
 function ensureJiraFields(fields, creating) {
@@ -246,7 +246,7 @@ export async function jiraWrite(context, args, approve) {
       const issue = await call('rest/api/2/issue', { method: 'POST', body: { fields } })
       key = checkIssue(connection, issue?.key)
     } catch (error) {
-      if (error.status) throw error
+      if (error.status || error instanceof AtlassianCredentialError) throw error
       const found = await findJiraDuplicate(call, connection, fields).catch(() => null)
       return { state: 'unknown', connection: connection.id, operation: 'jira.create', object: fields.summary,
         possibleKey: found, verification: { tool: 'jira_search', args: { project: fields.project.key } },
@@ -372,7 +372,7 @@ export async function confluenceWrite(context, args, storage, approve) {
       const created = await call('rest/api/content', { method: 'POST', body: data })
       id = numericId(String(created?.id))
     } catch (error) {
-      if (error.status) throw error
+      if (error.status || error instanceof AtlassianCredentialError) throw error
       const found = await findPageByTitle(call, connection, space, title).catch(() => null)
       return { state: 'unknown', connection: connection.id, operation: 'confluence.create', object: title, possiblePageId: found?.id ?? null, verification: { tool: 'confluence_get_page', args: { page_id: found?.id ?? null } }, message: 'Confluence creation was not confirmed. Inspect before retrying.' }
     }
@@ -440,52 +440,45 @@ export function apply(ctx, config = {}) {
 
 export function registerAtlassianTools(ctx, readOnly, options = {}) {
   const credentialStore = options.credentialStore ?? ctx.get?.('agents3ProtectedCredentials')
-  const fetcher = options.fetcher
   const presetOf = exec => ctx.get?.('agentPresets')?.presetForSession(exec.agent.session) ?? null
   const find = async exec => {
     const path = await ctx.workingDirectory.ensure(exec.agent, exec.signal)
     const cwd = await realpath(path)
-    return { cwd, rows: await configuredConnections(cwd, undefined, credentialStore, options.protectedOnly, presetOf(exec)) }
+    return { cwd, rows: await configuredConnections(cwd, undefined, credentialStore, presetOf(exec)) }
   }
-  const createCall = async (connection, signal) => {
-    const protectedSpec = credentialStore?.spec(connection.credential)
-    if (protectedSpec) {
-      const target = connection.credential
-      const brokerFetcher = async (url, options) => {
-        let result
-        try {
-          result = await credentialStore.request(target, {
-            method: options.method ?? 'GET',
-            url: String(url),
-            body: options.body ?? null,
-          }, signal)
-        } catch (error) {
-          if (credentialStore.isBrokerError(error)) {
-            if (error.code === 'network' || error.code === 'redirect' || error.code === 'response-too-large') {
-              if ((options.method ?? 'GET') === 'GET') throw new AtlassianCredentialError(error.message)
-              throw new Error(error.message)
-            }
-            const formatted = credentialStore.formatError(target, error)
-            throw new AtlassianCredentialError(formatted.message)
+  const createCall = (connection, signal) => {
+    const target = connection.credential
+    const brokerFetcher = async (url, options) => {
+      let result
+      try {
+        result = await credentialStore.request(target, {
+          method: options.method ?? 'GET',
+          url: String(url),
+          body: options.body ?? null,
+        }, signal)
+      } catch (error) {
+        if (credentialStore.isBrokerError(error)) {
+          if (['network', 'redirect', 'response-too-large', 'outcome-unknown'].includes(error.code)) {
+            if ((options.method ?? 'GET') === 'GET') throw new AtlassianCredentialError(error.message)
+            throw new Error(error.message)
           }
-          throw error
+          const formatted = credentialStore.formatError(target, error)
+          throw new AtlassianCredentialError(formatted.message)
         }
-        const body = result.status === 204 || result.status === 205 || result.status === 304 ||
-          result.body === null || result.body === '' ? null : result.body
-        return new Response(body, { status: result.status, headers: { 'content-type': 'application/json' } })
+        throw error
       }
-      return createAtlassianClient(connection, null, signal, brokerFetcher)
+      const body = result.status === 204 || result.status === 205 || result.status === 304 ||
+        result.body === null || result.body === '' ? null : result.body
+      return new Response(body, { status: result.status, headers: { 'content-type': 'application/json' } })
     }
-    const credential = await ctx.credentials.resolve(connection.credential)
-    if (!credential?.value) throw new Error(`Configure the ${connection.credential} credential for this server.`)
-    return createAtlassianClient(connection, credential.value, signal, fetcher)
+    return createAtlassianClient(connection, signal, brokerFetcher)
   }
   const readTools = new Set(['jira_search', 'jira_get_issue', 'confluence_search', 'confluence_get_page'])
   if (options.includeReadTree === true) readTools.add('jira_tree')
   const tool = (kind, id, description, fields, required, execute) => {
     if (readOnly && !readTools.has(id)) return
     if (readOnly && Object.hasOwn(fields, 'snapshot')) {
-      const { snapshot, ...readFields } = fields
+      const { snapshot, attachment_id, ...readFields } = fields
       fields = readFields
       description = description.split(' Optionally save')[0].replace(' or save a dated local JSON snapshot', '')
     }
@@ -500,11 +493,13 @@ export function registerAtlassianTools(ctx, readOnly, options = {}) {
         connection = matches[0]
       }
       if (!connection) throw new Error('No matching connection. Check the active preset and use atlassian_connections.')
-      if (!readTools.has(id) && id !== 'jira_tree' && credentialStore?.spec(connection.credential)) {
+      if (!readTools.has(id) && id !== 'jira_tree') {
         const status = await credentialStore.status(connection.credential)
-        if (!status.writeEnabled) throw new Error('The credential helper is read-only. Restart it in write mode for a confirmed change.')
+        if (!status.configured) throw new AtlassianCredentialError(status.instruction)
+        if (!connection.write) throw new Error('В настройках подключения запрещена запись. Сохраните локальный черновик.')
+        if (!status.writeEnabled) throw new AtlassianCredentialError(status.instruction)
       }
-      const call = await createCall(connection, exec.signal)
+      const call = createCall(connection, exec.signal)
       return execute({ call, connection, cwd, exec }, readOnly ? { ...args, snapshot: false } : args)
     }, 300000)
   }
@@ -521,23 +516,23 @@ export function registerAtlassianTools(ctx, readOnly, options = {}) {
       const path = join(await realpath(import.meta.dirname), '../../team/BPC-Workflow', section, file)
       return { file, text: await readFile(path, 'utf8') }
     })
-  registerTool(ctx, 'atlassian_connections', 'List available Atlassian connections for the active preset and workspace.', {}, [], async (_args, exec) => {
+  registerTool(ctx, 'atlassian_connections', 'Only use these vault connections. Never use shell, scripts or direct HTTP for Atlassian. List available Atlassian connections for the active preset and workspace.', {}, [], async (_args, exec) => {
     const { rows } = await find(exec)
     const connections = await Promise.all(rows.map(async ({ id, kind, keys, credential, write }) => {
-      const protectedSpec = credentialStore?.spec(credential)
-      const base = { id, kind, keys, credential, write: !readOnly && write }
-      if (!protectedSpec) return base
       const status = await credentialStore.status(credential)
+      const reason = !status.configured ? status.state : readOnly ? 'preset-read-only'
+        : !write ? 'connection-read-only' : !status.writeEnabled ? 'vault-read-only' : null
+      const instruction = readOnly && status.configured ? 'В этом пресете доступно только чтение.'
+        : !write && status.configured ? 'Запись запрещена настройками подключения.' : status.instruction
       return {
-        ...base,
-        write: base.write && status.writeEnabled === true,
+        id, kind, keys, credential, write: !reason,
+        ...(reason ? { writeBlockedBy: reason, credentialInstruction: instruction } : {}),
         credentialSource: status.source,
         credentialPresent: status.configured,
         credentialState: status.state,
-        ...(status.configured ? {} : { credentialInstruction: status.instruction }),
       }
     }))
-    return { connections, ...(!rows.length ? { setupFile: configurationPath() } : {}) }
+    return { connections, ...(!rows.length ? { instruction: 'Нет доступных подключений БПЦ. Проверьте проект, пресет и «Ключи → БПЦ». Не запускайте скрипты.' } : {}) }
   })
   tool('jira', 'jira_search', 'Find Jira issues by project, native parent, text or a JQL condition (without ORDER BY) within configured projects.', {
     project: string, parent: string, text: string, jql: string, ...pageArgs,
@@ -576,8 +571,8 @@ export function registerAtlassianTools(ctx, readOnly, options = {}) {
   tool('confluence', 'confluence_search', 'Search for Confluence pages within configured spaces.', {
     space: string, text: string, ...pageArgs,
   }, [], (context, args) => confluenceSearch(context.call, context.connection, args))
-  tool('confluence', 'confluence_get_page', 'Read native Confluence Storage XML, version and hash. Pass nextBody fields back with the same page_id until null. Optionally save a dated exact snapshot with the attachment manifest.', {
-    page_id: string, body_offset: integer, body_revision: string, snapshot: boolean, attachments: boolean, ...pageArgs,
+  tool('confluence', 'confluence_get_page', 'Read native Confluence Storage XML, version and hash. Pass nextBody fields back with the same page_id until null. Optionally save a dated exact snapshot with the attachment manifest. Set attachment_id to save one attachment from this manifest page locally through the vault.', {
+    page_id: string, body_offset: integer, body_revision: string, snapshot: boolean, attachments: boolean, attachment_id: string, ...pageArgs,
   }, ['page_id'], async (context, args) => {
     const { call, connection } = context
     const page = await confluencePage(call, connection, args.page_id)
@@ -587,12 +582,27 @@ export function registerAtlassianTools(ctx, readOnly, options = {}) {
     const url = `${connection.baseUrl}/pages/viewpage.action?pageId=${page.id}`
     const { startAt: start, maxResults: limit } = pagination(args)
     let attachments = null
-    if (args.attachments || args.snapshot) {
+    if (args.attachments || args.snapshot || args.attachment_id !== undefined) {
       const data = await call(`rest/api/content/${page.id}/child/attachment`, { query: { start, limit } })
       if (!Array.isArray(data?.results)) throw new Error('Unexpected Confluence attachment manifest.')
       attachments = { items: data.results.map(item => ({ id: String(item.id), title: item.title,
         mediaType: item.metadata?.mediaType ?? null, downloadPath: item._links?.download ?? null })),
         nextOffset: data._links?.next ? start + data.results.length : null }
+    }
+    if (args.attachment_id !== undefined) {
+      if (readOnly) throw new Error('Saving attachments is disabled in this preset.')
+      const item = attachments.items.find(row => row.id === numericId(args.attachment_id))
+      if (!item || typeof item.downloadPath !== 'string') throw new Error('Select an attachment on this manifest page.')
+      const url = new URL(item.downloadPath, connection.baseUrl)
+      const prefix = '/download/attachments/' + numericId(String(page.id)) + '/'
+      if (url.origin !== connection.baseUrl || url.username || url.password || !url.pathname.startsWith(prefix) ||
+          decodeURIComponent(url.pathname.slice(prefix.length)) !== item.title) throw new Error('Unexpected attachment link.')
+      const result = await credentialStore.request(connection.credential, { method: 'GET', url: url.href }, context.exec.signal)
+      if (result.status !== 200 || result.encoding !== 'base64' || typeof result.bodyBase64 !== 'string')
+        throw new Error('Attachment download failed (HTTP ' + result.status + ').')
+      const ext = /\.(png|jpe?g|gif|webp|pdf|docx|xlsx|pptx|txt|csv)$/i.exec(item.title)?.[0] ?? '.bin'
+      const path = 'atlassian-snapshots/attachment-' + item.id + '-' + randomUUID() + ext
+      item.savedPath = await saveWorkspaceFile(ctx, context.exec, context.cwd, path, Buffer.from(result.bodyBase64, 'base64'))
     }
     const capture = { pageId: String(page.id), title: page.title, space: page.space.key, url, version, sha256: hash,
       ancestors: (page.ancestors ?? []).map(parent => String(parent.id)), attachments, capturedAt: new Date().toISOString() }

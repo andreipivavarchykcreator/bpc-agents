@@ -20,6 +20,11 @@ export function apply(ctx) {
         const credentials = ctx.get('credentials')
         if ((await credentials.describe('BPC_JIRA')).writable !== false ||
             (await credentials.describe('BPC_CONFLUENCE')).writable !== false) throw new Error('BPC provider missing')
+        if (process.env.BPC_CHECK_GUARD === '1') {
+          stage = 'Atlassian access policy'
+          const blocked = ctx.tools.checkGuards({ name: 'pwsh', arguments: { command: './jira.ps1' } })
+          if (!blocked?.reason.includes('atlassian_connections')) throw new Error('Missing vault guard')
+        }
         if (process.env.AGENTS3_TEST_DPAPI === '1') {
           stage = 'DPAPI'
           await credentials.set('AGENTS3_FIXTURE', 'offline-demo')

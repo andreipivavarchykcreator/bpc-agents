@@ -78,7 +78,7 @@ function toolContext({ cwd, store, fetcher, preset = 'bpc', resolve = async () =
   return { tools, genericCalls }
 }
 
-test('protected Atlassian credentials pin their origin and resource while generic connections keep their scope', async t => {
+test('protected Atlassian credentials pin their origin and resource and exclude generic connections', async t => {
   const home = await tempHome(t)
   const file = join(home, 'agents3-atlassian.json')
   const cwd = await realpath(home)
@@ -105,8 +105,7 @@ test('protected Atlassian credentials pin their origin and resource while generi
 
   await writeLocal([jiraConnection({ id: 'generic', baseUrl: 'https://jira.example.test/path', credential: 'GENERIC_PAT', projects: ['DEV', 'OPS'] })])
   result = await workspaceConnections(cwd, file, defaultProtectedCredentialStore)
-  assert.equal(result.connections[0].baseUrl, 'https://jira.example.test/path')
-  assert.deepEqual(result.connections[0].keys, ['DEV', 'OPS'])
+  assert.deepEqual(result.connections, [])
 })
 
 test('the encrypted vault round-trips fake secrets and does not expose plaintext or the password', () => {
@@ -318,54 +317,21 @@ test('a missing broker or missing PAT fails clearly without a YAML or environmen
   assert.match(listed.connections[0].credentialInstruction, /Добавить ключ/)
 })
 
-test('generic Atlassian credentials keep using the Harness credential store', async t => {
+test('legacy credentials cannot be selected, even for an allowed server', async t => {
   const home = await tempHome(t)
-  const cwd = await writeConfig(home, [{
-    id: 'generic-jira', kind: 'jira', baseUrl: 'https://jira.example.test', credential: 'DEMO_PAT',
-    projects: ['DEV'], write: false,
-  }])
-  let protectedCalls = 0
-  const store = createProtectedCredentialStore({
-    broker: {
-      async status() {
-        protectedCalls++
-        return { state: 'ready', targets: {} }
-      },
-      async request() {
-        protectedCalls++
-        throw new Error('protected broker must not be used for generic credentials')
-      },
-    },
-  })
-  const fetcher = async (url, options) => {
-    assert.equal(new URL(url).origin, 'https://jira.example.test')
-    assert.equal(options.headers.Authorization, 'Bearer generic-secret')
-    return Response.json({
-      key: 'DEV-1',
-      fields: {
-        summary: 'Generic', description: 'Draft', status: { name: 'Open' }, issuetype: { name: 'Task' },
-        updated: '2026-01-01T00:00:00Z',
-      },
-    })
-  }
-  const { tools, genericCalls } = toolContext({
-    cwd, store, fetcher,
-    resolve: async name => {
-      assert.equal(name, 'DEMO_PAT')
-      return { value: 'generic-secret' }
-    },
-  })
-  const result = await tools.get('jira_get_issue').execute({ connection: 'generic-jira', key: 'DEV-1' }, exec)
-  assert.equal(result.key, 'DEV-1')
-  assert.deepEqual(genericCalls, ['DEMO_PAT'])
-  assert.equal(protectedCalls, 0)
+  const cwd = await writeConfig(home, [jiraConnection({ credential: 'LEGACY_PAT', write: true })])
+  const { tools, genericCalls } = toolContext({ cwd, store: defaultProtectedCredentialStore })
+  assert.deepEqual((await tools.get('atlassian_connections').execute({}, exec)).connections, [])
+  await assert.rejects(tools.get('jira_get_issue').execute({ connection: 'bpc-jira', key: issue().key }, exec),
+    /No matching connection/)
+  assert.deepEqual(genericCalls, [])
 })
 
 test('the host broker transport omits Authorization and keeps uncertain writes uncertain', async () => {
   const signal = new AbortController().signal
   let requests = 0
   const call = createAtlassianClient({ kind: 'jira', baseUrl: 'https://jira.example.test', keys: ['DEV'] },
-    null, signal, async (_url, options) => {
+    signal, async (_url, options) => {
       requests++
       assert.equal(Object.hasOwn(options.headers, 'Authorization'), false)
       return Response.json({ ok: true })
@@ -373,7 +339,7 @@ test('the host broker transport omits Authorization and keeps uncertain writes u
   assert.deepEqual(await call('rest/api/2/issue/DEV-1'), { ok: true })
   assert.equal(requests, 1)
   const write = createAtlassianClient({ kind: 'jira', baseUrl: 'https://jira.example.test', keys: ['DEV'] },
-    null, signal, async () => {
+    signal, async () => {
       throw new Error('network down')
     })
   await assert.rejects(write('rest/api/2/issue/DEV-1', { method: 'PUT', body: { fields: {} } }), UncertainWrite)
@@ -390,7 +356,7 @@ test('readiness names missing protected credentials and the BPC broker instructi
   assert.doesNotMatch(label, /Windows Credential Manager/)
 })
 
-test('BPC follows the session preset, leaves generic connections local and rejects unlisted guide paths', async t => {
+test('BPC follows the session preset, excludes generic connections and rejects unlisted guide paths', async t => {
   const home = await tempHome(t)
   const cwd = await realpath(tmpdir())
   const store = defaultProtectedCredentialStore
